@@ -24,6 +24,8 @@ const (
 
 	UrlAurMaintainer = "https://aur.archlinux.org/packages?SeB=m&K=%s"
 
+	UrlClaudeApi = "https://api.anthropic.com/v1/messages"
+
 	version = "1.8.7"
 )
 
