@@ -14,6 +14,7 @@ type Flags struct {
 	MonochromeMode    bool
 	ShowUpdates       bool
 	ShowInstalled     bool
+	ShowSettings      bool
 	SearchDescription bool
 	AiSearch          bool
 	Help              bool
@@ -22,11 +23,11 @@ type Flags struct {
 // Parse is parsing our arguments and creates a Flags struct from it
 func Parse() Flags {
 	repos := getopt.String('r', "", "Limit searching to a comma separated list of repositories")
-	term := getopt.String('s', "", "Search-term")
 	ascii := getopt.Bool('a', "ASCII mode")
 	mono := getopt.Bool('m', "Monochrome mode")
 	upd := getopt.Bool('u', "Show updates after startup")
 	inst := getopt.Bool('i', "Show installed packages after startup")
+	sett := getopt.Bool('s', "Show settings after startup")
 	desc := getopt.Bool('d', "Search package descriptions as well as names")
 	ai := getopt.BoolLong("ai", 0, "Describe what you want to do and let an AI find packages")
 	help := getopt.BoolLong("help", 'h', "Show usage / help")
@@ -40,11 +41,11 @@ func Parse() Flags {
 	}
 
 	flags := Flags{
-		SearchTerm:        *term,
 		AsciiMode:         *ascii,
 		MonochromeMode:    *mono,
 		ShowUpdates:       *upd,
 		ShowInstalled:     *inst,
+		ShowSettings:      *sett,
 		SearchDescription: *desc,
 		AiSearch:          *ai,
 	}
@@ -55,7 +56,7 @@ func Parse() Flags {
 
 	flags.Help = *help || *qhelp
 
-	if flags.SearchTerm == "" && len(getopt.Args()) > 0 {
+	if len(getopt.Args()) > 0 {
 		flags.SearchTerm = getopt.Args()[0]
 		// descriptions have more than one word, don't insist on quotes
 		if flags.AiSearch {

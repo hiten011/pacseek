@@ -140,7 +140,12 @@ func New(conf *config.Settings, flags args.Flags) (*UI, error) {
 
 // Start runs application / event-loop
 func (ps *UI) Start() error {
-	if ps.flags.SearchTerm != "" {
+	// SetRoot moves the focus to the root, so it has to come before showSettings
+	ps.app.SetRoot(ps.flexRoot, true).EnableMouse(true)
+
+	if ps.flags.ShowSettings {
+		ps.showSettings()
+	} else if ps.flags.SearchTerm != "" {
 		ps.inputSearch.SetText(ps.flags.SearchTerm)
 		ps.search(ps.flags.SearchTerm)
 	} else {
@@ -152,7 +157,7 @@ func (ps *UI) Start() error {
 		}
 	}
 
-	return ps.app.SetRoot(ps.flexRoot, true).EnableMouse(true).Run()
+	return ps.app.Run()
 }
 
 // getArchRepos returns a list of Arch Linux repositories

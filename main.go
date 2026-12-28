@@ -12,11 +12,11 @@ import (
 const helpText = `
 Usage: pacseek [OPTION] [SEARCH-TERM]
 	-r 	Limit searching to a comma separated list of repositories
-	-s	Search-term
 	-a	ASCII mode
 	-m	Monochrome mode
 	-u	show upgrades after startup
 	-i	show installed packages after startup
+	-s	show settings after startup
 	-d	search package descriptions as well as names
 	--ai	describe what you want to do and let an AI find packages
 

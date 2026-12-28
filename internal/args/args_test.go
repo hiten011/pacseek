@@ -8,16 +8,18 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestParseSearchDescription(t *testing.T) {
+func TestParse(t *testing.T) {
 	cases := []struct {
-		name string
-		args []string
-		desc bool
-		term string
+		name     string
+		args     []string
+		desc     bool
+		term     string
+		settings bool
 	}{
-		{"flag with search term", []string{"-d", "pdf"}, true, "pdf"},
-		{"without flag", []string{"pdf"}, false, "pdf"},
-		{"combined with -s", []string{"-d", "-s", "pdf"}, true, "pdf"},
+		{"flag with search term", []string{"-d", "pdf"}, true, "pdf", false},
+		{"without flag", []string{"pdf"}, false, "pdf", false},
+		{"settings flag alone", []string{"-s"}, false, "", true},
+		{"settings flag with search term", []string{"-s", "pdf"}, false, "pdf", true},
 	}
 
 	oldArgs, oldCommandLine := os.Args, getopt.CommandLine
@@ -33,6 +35,7 @@ func TestParseSearchDescription(t *testing.T) {
 			assert.False(t, flags.Help)
 			assert.Equal(t, c.desc, flags.SearchDescription)
 			assert.Equal(t, c.term, flags.SearchTerm)
+			assert.Equal(t, c.settings, flags.ShowSettings)
 		})
 	}
 }

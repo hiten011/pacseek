@@ -4,12 +4,12 @@ Where each key takes you in the pacseek TUI. The box that has focus has a double
 
 ## Starting pacseek
 
-Focus always begins in **1. Search box**.
+Focus always begins in **1. Search box** (with `-s`: in **5. Settings**).
 
 | Command | What happens |
 |---|---|
 | `pacseek` | Empty search; the right side shows key help |
-| `pacseek pdf` or `pacseek -s pdf` | The search is already run |
+| `pacseek pdf` | The search is already run |
 | `pacseek -r core,extra pdf` | Limits pacman repositories; AUR results still appear |
 | `pacseek -d pdf` | Searches names AND descriptions, for this run only |
 | `pacseek -d` | Empty search box; searches typed there include descriptions |
@@ -19,6 +19,7 @@ Focus always begins in **1. Search box**.
 | `-i` | Installed packages are listed |
 | `-u` | Upgrades are shown on the right |
 | `-ui` | Both of the above |
+| `pacseek -s` | Settings are open and focused (starts in 5). A search term, `-i` and `-u` are ignored |
 | `-a` | ASCII look |
 | `-m` | Monochrome look |
 | `-h`, `--help` | Prints help and exits (no TUI) |
@@ -36,7 +37,7 @@ flowchart LR
     s2["<b>2. Package list</b><br>Up / Down, k / j: move<br>Up on top row, Ctrl+Up → 1<br>Right / Tab → 3, 4 or 5<br>Tab, nothing on right → 1<br>Enter: install, or<br>REMOVE if installed → 7<br>Shift+N S I M P V: sort"]
     s3["<b>3. Package details</b><br>Up / Down: scroll<br>Left → 2<br>Tab → 1"]
     s4["<b>4. PKGBUILD</b><br>arrows: scroll<br>Esc / Ctrl+P: close → 2<br>Ctrl+Left → 2<br>Tab → 1"]
-    s5["<b>5. Settings</b><br>Tab / Down: next field<br>Up: previous field<br>Space / Enter: change<br>Esc: discard, close → 1<br>Ctrl+S: close → 1<br>Ctrl+Left → 1 or 2"]
+    s5["<b>5. Settings</b><br>Opened by Ctrl+S / -s<br>Tab / Down: next field<br>Up: previous field<br>Space / Enter: change<br>Esc: discard, close → 1<br>Ctrl+S: close → 1<br>Ctrl+Left → 1 or 2"]
     s6["<b>6. Upgrades panel</b><br>click Sysupgrade → 7<br>click Rebuild / Update → 7<br>click package name: details<br>click new version → 4"]
     s7["<b>7. Running a command</b><br>yay / paru / other<br>when done → back"]
     s8["<b>8. Save changes?</b><br>Tab: choose Yes / No<br>Enter → exit"]
@@ -127,7 +128,7 @@ Opened by Ctrl+P when a package is selected. If "Show PKGBUILD internally" is of
 
 ## 5. Settings
 
-Opened by Ctrl+S.
+Opened by Ctrl+S or `-s`.
 
 | Key | What happens | Goes to |
 |---|---|---|

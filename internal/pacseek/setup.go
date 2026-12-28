@@ -205,6 +205,13 @@ func (ps *UI) applyGlyphStyle() {
 	}
 }
 
+// shows the settings on the right and focuses them
+func (ps *UI) showSettings() {
+	ps.flexRight.Clear()
+	ps.flexRight.AddItem(ps.formSettings, 0, 1, false)
+	ps.app.SetFocus(ps.formSettings)
+}
+
 // set up handlers for keyboard bindings
 func (ps *UI) setupKeyBindings() {
 	// resize function is called when resize keys are used
@@ -247,9 +254,7 @@ func (ps *UI) setupKeyBindings() {
 		if event.Key() == tcell.KeyCtrlS ||
 			(event.Key() == tcell.KeyEscape && settingsVisible) {
 			if !settingsVisible {
-				ps.flexRight.Clear()
-				ps.flexRight.AddItem(ps.formSettings, 0, 1, false)
-				ps.app.SetFocus(ps.formSettings)
+				ps.showSettings()
 			} else {
 				ps.flexRight.Clear()
 				ps.flexRight.AddItem(ps.tableDetails, 0, 1, false)
