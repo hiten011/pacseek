@@ -146,7 +146,7 @@ func AiProviders() []string {
 	return []string{"AI command", "Claude API"}
 }
 
-// AiPrompt returns the instructions for the AI search. The file ./config/pacseek/ai-prompt.md replaces our built-in ones
+// AiPrompt returns the instructions for the AI search. The file ~/.config/pacseek/ai-prompt.md replaces our built-in ones
 func AiPrompt() (string, error) {
 	confPath, err := os.UserConfigDir()
 	if err != nil {

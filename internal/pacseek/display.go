@@ -33,11 +33,30 @@ func (ps *UI) toggleAiSearch() {
 	ps.inputSearch.SetTitle(title)
 }
 
+// returns a number for a new search, see "claimList"
+func (ps *UI) newSearch() int {
+	ps.searchCount++
+	return ps.searchCount
+}
+
+// takes over the package list for a search. Returns false if it already belongs to a later one
+func (ps *UI) claimList(search int) bool {
+	if search < ps.shownSearch {
+		return false
+	}
+	ps.shownSearch = search
+	return true
+}
+
 // gets packages from repos/AUR and displays them
 func (ps *UI) displayPackages(text string) {
 	var packages []Package
+	search := ps.newSearch()
 
 	showFunc := func() {
+		if !ps.claimList(search) {
+			return
+		}
 		ps.shownPackages = packages
 		best := bestMatch(text, packages) + 1
 		ps.drawPackageListContent(packages, ps.conf.PackageColumnWidth)
@@ -141,11 +160,16 @@ func (ps *UI) displayPackages(text string) {
 func (ps *UI) displayAiPackages(text string) {
 	var packages []Package
 	cacheKey := "#ai#" + text
+	search := ps.newSearch()
 
 	showFunc := func() {
-		ps.shownPackages = packages
+		// keep the order of the AI in our cache when the list is being sorted
+		ps.shownPackages = append([]Package{}, packages...)
 		ps.drawPackageListContent(packages, ps.conf.PackageColumnWidth)
 		if ps.flexRight.GetItem(0) == ps.formSettings {
+			if ps.formSettings.HasFocus() {
+				ps.app.SetFocus(ps.inputSearch)
+			}
 			ps.flexRight.Clear()
 			ps.flexRight.AddItem(ps.tableDetails, 0, 1, false)
 		}
@@ -154,6 +178,8 @@ func (ps *UI) displayAiPackages(text string) {
 		}
 	}
 
+	ps.claimList(search)
+
 	// check cache first
 	if packagesCache, found := ps.cacheSearch.Get(cacheKey); found {
 		packages = packagesCache.([]Package)
@@ -161,7 +187,8 @@ func (ps *UI) displayAiPackages(text string) {
 		return
 	}
 
-	// remove the previous selection, ENTER would still install or remove it
+	// remove the previous packages, ENTER would still install or remove the selected one
+	ps.shownPackages = nil
 	if ps.selectedPackage != nil {
 		ps.selectedPackage = nil
 		ps.tableDetails.Clear().
@@ -171,14 +198,14 @@ func (ps *UI) displayAiPackages(text string) {
 		SetCellSimple(0, 0, "Asking AI, please wait...")
 
 	go func() {
-		ps.locker.Lock()
 		ps.startSpinner()
-		defer func() {
-			ps.locker.Unlock()
-			ps.stopSpinner()
-		}()
+		defer ps.stopSpinner()
 
+		// don't block other searches while the AI is working
 		names, err := askAi(ps.conf, ps.shell, text)
+
+		ps.locker.Lock()
+		defer ps.locker.Unlock()
 		if len(names) > 0 {
 			infos := ps.getInfo("repo", names...).Results
 			if !ps.conf.DisableAur {
@@ -198,6 +225,9 @@ func (ps *UI) displayAiPackages(text string) {
 
 		// draw packages
 		ps.app.QueueUpdateDraw(func() {
+			if !ps.claimList(search) {
+				return
+			}
 			showFunc()
 			if err != nil {
 				ps.displayMessage(err.Error(), true)
@@ -514,6 +544,8 @@ func (ps *UI) displayUpgradable() {
 
 // displays list of installed packages
 func (ps *UI) displayInstalled(displayUpdatesAfter bool) {
+	search := ps.newSearch()
+	ps.claimList(search)
 	ps.tablePackages.Clear().
 		SetCellSimple(0, 0, "Generating list, please wait...")
 
@@ -566,12 +598,15 @@ func (ps *UI) displayInstalled(displayUpdatesAfter bool) {
 		if !ps.conf.DisableCache {
 			ps.cacheSearch.Set("#installed#", packages, time.Duration(ps.conf.CacheExpiry)*time.Minute)
 		}
-		ps.shownPackages = packages
 		ps.app.QueueUpdateDraw(func() {
-			ps.drawPackageListContent(packages, ps.conf.PackageColumnWidth)
+			claimed := ps.claimList(search)
+			if claimed {
+				ps.shownPackages = packages
+				ps.drawPackageListContent(packages, ps.conf.PackageColumnWidth)
+			}
 			if displayUpdatesAfter {
 				ps.displayUpgradable()
-			} else {
+			} else if claimed {
 				ps.tablePackages.Select(1, 0)
 			}
 		})

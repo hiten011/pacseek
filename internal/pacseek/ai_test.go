@@ -14,6 +14,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/moson-mo/pacseek/internal/args"
 	"github.com/moson-mo/pacseek/internal/config"
+	"github.com/moson-mo/pacseek/internal/util"
 	"github.com/rivo/tview"
 	"github.com/stretchr/testify/assert"
 )
@@ -30,6 +31,7 @@ func TestParsePackageNames(t *testing.T) {
 		{"windows line ends and blank lines", "\r\nkdenlive\r\n\r\nshotcut\r\n", []string{"kdenlive", "shotcut"}},
 		{"prose", "Here are some packages:\n\nkdenlive\n\nHope this helps!", []string{"kdenlive"}},
 		{"code block", "```\nkdenlive\n```", []string{"kdenlive"}},
+		{"code block with language", "```bash\nkdenlive\n```", []string{"kdenlive"}},
 		{"duplicates", "kdenlive\nshotcut\nkdenlive", []string{"kdenlive", "shotcut"}},
 		{"not a package name", "-rf\n$(reboot)\nfoo;bar", []string{}},
 		{"empty", "", []string{}},
@@ -82,6 +84,11 @@ func TestRunAiCommand(t *testing.T) {
 	assert.ErrorContains(t, err, "limit reached")
 	_, err = runAiCommand("/bin/sh", "nonsense_nonsense", "", time.Second)
 	assert.ErrorContains(t, err, "nonsense_nonsense")
+
+	// child process that keeps running after the answer
+	out, err = runAiCommand("/bin/sh", "sleep 20 & echo kdenlive", "", 10*time.Second)
+	assert.Nil(t, err)
+	assert.Equal(t, "kdenlive\n", out)
 
 	// timeout, with a child process that keeps running
 	start := time.Now()
@@ -211,18 +218,21 @@ func (suite *pacseekTestSuite) TestAiSearch() {
 		ps.app.QueueUpdate(func() { t = ps.inputSearch.GetTitle() })
 		return t
 	}
-	for _, exp := range []string{"AI search", "", "AI search"} {
+	for _, exp := range []string{" [::b]AI search ", "", " [::b]AI search "} {
 		before := title()
 		screen.InjectKey(tcell.KeyCtrlT, 0, tcell.ModNone)
 		suite.Eventually(func() bool { return title() != before }, time.Second, 10*time.Millisecond)
-		suite.Contains(title(), exp)
+		suite.Equal(exp, title())
 	}
 
 	// search. Nothing can be installed or removed while waiting for the AI
 	ps.app.QueueUpdate(func() { ps.inputSearch.SetText("Manage My Packages") })
 	screen.InjectKey(tcell.KeyEnter, 0, tcell.ModNone)
 	suite.Eventually(func() bool { _, err := os.Stat(started); return err == nil }, 5*time.Second, 10*time.Millisecond)
-	ps.app.QueueUpdate(func() { suite.Nil(ps.selectedPackage) })
+	ps.app.QueueUpdate(func() {
+		ps.sortAndRedrawPackageList('N')
+		suite.Nil(ps.selectedPackage)
+	})
 	suite.Empty(ps.listedPackages())
 
 	// packages are shown in the order of the AI and the first one is selected
@@ -284,4 +294,102 @@ func (suite *pacseekTestSuite) TestSaveAiSettings() {
 	suite.Equal("Claude API", conf.AiProvider)
 	suite.Equal("gemini -p ''", conf.AiCommand)
 	suite.Equal("claude-haiku-5-5", conf.AiModel)
+}
+
+func (suite *pacseekTestSuite) TestAiSearchReplacedBySearch() {
+	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
+	conf := config.Defaults()
+	conf.AiCommand = "sleep 2; echo pacman"
+	conf.DisableAur = true
+	conf.SearchMode = "StartsWith"
+	ps, _ := suite.startUI(conf, args.Flags{SearchTerm: "manage packages", AiSearch: true})
+
+	// other searches don't wait for the AI
+	ps.app.QueueUpdate(func() {
+		ps.toggleAiSearch()
+		ps.search("glibc")
+	})
+	suite.Eventually(func() bool { return util.SliceContains(ps.listedPackages(), "glibc") }, 1500*time.Millisecond, 20*time.Millisecond)
+
+	// the late answer doesn't replace them
+	time.Sleep(2500 * time.Millisecond)
+	suite.Contains(ps.listedPackages(), "glibc")
+	ps.app.QueueUpdate(func() { suite.Equal("glibc", ps.selectedPackage.Name) })
+}
+
+func (suite *pacseekTestSuite) TestAiSearchAfterEmptySearch() {
+	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
+	conf := config.Defaults()
+	conf.AiCommand = "sleep 1; echo pacman"
+	conf.DisableAur = true
+	ps, _ := suite.startUI(conf, args.Flags{SearchTerm: "manage packages", AiSearch: true})
+
+	// a search without results leaves the list to the AI
+	ps.app.QueueUpdate(func() {
+		ps.toggleAiSearch()
+		ps.search("nonsense_nonsense")
+	})
+	suite.Eventually(func() bool { return len(ps.listedPackages()) > 0 }, 5*time.Second, 20*time.Millisecond)
+	suite.Equal([]string{"pacman"}, ps.listedPackages())
+}
+
+func (suite *pacseekTestSuite) TestAiSearchReplacesInstalled() {
+	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
+	conf := config.Defaults()
+	conf.AiCommand = "sleep 2; echo pacman"
+	conf.DisableAur = true
+	ps, _ := suite.startUI(conf, args.Flags{AiSearch: true})
+
+	ps.app.QueueUpdate(func() {
+		ps.displayInstalled(false)
+		ps.search("manage packages")
+	})
+	suite.Never(func() bool { return len(ps.listedPackages()) > 0 }, 1500*time.Millisecond, 20*time.Millisecond)
+	suite.Eventually(func() bool { return len(ps.listedPackages()) > 0 }, 5*time.Second, 20*time.Millisecond)
+	suite.Equal([]string{"pacman"}, ps.listedPackages())
+}
+
+func (suite *pacseekTestSuite) TestAiSearchInstalledState() {
+	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
+	conf := config.Defaults()
+	conf.AiCommand = "echo pacman; echo glibc"
+	conf.DisableAur = true
+	ps, _ := suite.startUI(conf, args.Flags{SearchTerm: "manage packages", AiSearch: true})
+	suite.Eventually(func() bool { return len(ps.listedPackages()) > 0 }, 5*time.Second, 20*time.Millisecond)
+
+	ps.app.QueueUpdate(func() {
+		// as if they had been installed after our search
+		cached, _ := ps.cacheSearch.Get("#ai#manage packages")
+		for _, packages := range [][]Package{ps.shownPackages, cached.([]Package)} {
+			packages[0].IsInstalled = false
+			packages[1].IsInstalled = false
+		}
+		ps.updateInstalledState()
+
+		ps.sortAndRedrawPackageList('N')
+		suite.Equal(true, ps.tablePackages.GetCell(1, 2).Reference)
+
+		// the cached list is still in the order of the AI
+		ps.sortAndRedrawPackageList('N')
+		suite.Equal("glibc", ps.shownPackages[0].Name)
+		ps.search("manage packages")
+		suite.Equal("pacman", ps.shownPackages[0].Name)
+		suite.Equal(true, ps.tablePackages.GetCell(1, 2).Reference)
+	})
+}
+
+func (suite *pacseekTestSuite) TestAiSearchWithOpenSettings() {
+	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
+	conf := config.Defaults()
+	conf.AiCommand = "sleep 1; echo pacman"
+	conf.DisableAur = true
+	ps, screen := suite.startUI(conf, args.Flags{SearchTerm: "manage packages", AiSearch: true})
+	screen.InjectKey(tcell.KeyCtrlS, 0, tcell.ModNone)
+
+	// don't leave the focus on a form that is no longer visible
+	suite.Eventually(func() bool { return len(ps.listedPackages()) > 0 }, 5*time.Second, 20*time.Millisecond)
+	ps.app.QueueUpdate(func() {
+		suite.False(ps.formSettings.HasFocus())
+		suite.True(ps.inputSearch.HasFocus())
+	})
 }

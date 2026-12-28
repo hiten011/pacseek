@@ -765,6 +765,9 @@ func getDependenciesJoined(i InfoRecord, installedIcon, notInstalledicon string,
 func (ps *UI) updateInstalledState() {
 	// update cached packages
 	sterm := strings.ToLower(ps.inputSearch.GetText())
+	if ps.aiSearch {
+		sterm = "#ai#" + ps.inputSearch.GetText()
+	}
 	cpkg, exp, found := ps.cacheSearch.GetWithExpiration(sterm)
 	if found {
 		scpkg := cpkg.([]Package)
@@ -775,6 +778,9 @@ func (ps *UI) updateInstalledState() {
 	}
 
 	// update currently shown packages
+	for i := 0; i < len(ps.shownPackages); i++ {
+		ps.shownPackages[i].IsInstalled = isPackageInstalled(ps.alpmHandle, ps.shownPackages[i].Name)
+	}
 	for i := 1; i < ps.tablePackages.GetRowCount(); i++ {
 		isInstalled := isPackageInstalled(ps.alpmHandle, ps.tablePackages.GetCell(i, 0).Text)
 		newCell := &tview.TableCell{

@@ -22,8 +22,8 @@ const (
 	aiMaxResults = 10
 )
 
-// a line with nothing but a package name. List markers and markdown formatting are tolerated
-var aiNameRegex = regexp.MustCompile("(?m)^[ \t]*(?:(?:[-*•]|[0-9]+[.)])[ \t]+)?[`*]*([a-zA-Z0-9@_+][a-zA-Z0-9@._+-]*)[`*]*[ \t\r]*$")
+// a line with nothing but a package name. List markers and markdown formatting are tolerated, code fences (```bash) are not names
+var aiNameRegex = regexp.MustCompile("(?m)^[ \t]*(?:(?:[-*•]|[0-9]+[.)])[ \t]+)?[`*]{0,2}([a-zA-Z0-9@_+][a-zA-Z0-9@._+-]*)[`*]*[ \t\r]*$")
 
 // asks the configured AI for packages and returns their names, best match first
 func askAi(conf *config.Settings, shell, text string) ([]string, error) {
@@ -62,7 +62,7 @@ func runAiCommand(shell, command, input string, timeout time.Duration) (string, 
 	if ctx.Err() != nil {
 		return "", errors.New("AI command: no answer within " + timeout.String())
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		for _, out := range []string{stderr.String(), stdout.String(), err.Error()} {
 			if out = strings.TrimSpace(out); out != "" {
 				return "", errors.New("AI command: " + out)

@@ -45,6 +45,7 @@ func TestParseAiSearch(t *testing.T) {
 		term string
 	}{
 		{"flag with description", []string{"--ai", "edit videos"}, true, "edit videos"},
+		{"without quotes", []string{"--ai", "edit", "videos"}, true, "edit videos"},
 		{"flag only", []string{"--ai"}, true, ""},
 		{"without flag", []string{"pdf"}, false, "pdf"},
 	}

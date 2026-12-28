@@ -57,6 +57,10 @@ func Parse() Flags {
 
 	if flags.SearchTerm == "" && len(getopt.Args()) > 0 {
 		flags.SearchTerm = getopt.Args()[0]
+		// descriptions have more than one word, don't insist on quotes
+		if flags.AiSearch {
+			flags.SearchTerm = strings.Join(getopt.Args(), " ")
+		}
 	}
 
 	return flags

@@ -67,6 +67,8 @@ type UI struct {
 	shell           string
 	lastSearchTerm  string
 	shownPackages   []Package
+	searchCount     int
+	shownSearch     int
 	sortAscending   bool
 	isArm           bool
 	flags           args.Flags
