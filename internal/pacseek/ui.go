@@ -3,6 +3,7 @@ package pacseek
 import (
 	"io"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -134,7 +135,7 @@ func New(conf *config.Settings, flags args.Flags) (*UI, error) {
 func (ps *UI) Start() error {
 	if ps.flags.SearchTerm != "" {
 		ps.inputSearch.SetText(ps.flags.SearchTerm)
-		ps.displayPackages(ps.flags.SearchTerm)
+		ps.displayPackages(strings.ToLower(ps.flags.SearchTerm))
 	} else {
 		if ps.flags.ShowInstalled {
 			ps.displayInstalled(ps.flags.ShowUpdates)
