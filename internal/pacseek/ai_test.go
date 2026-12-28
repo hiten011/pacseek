@@ -5,10 +5,16 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/gdamore/tcell/v2"
+	"github.com/moson-mo/pacseek/internal/args"
 	"github.com/moson-mo/pacseek/internal/config"
+	"github.com/rivo/tview"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -146,4 +152,136 @@ func TestAskAi(t *testing.T) {
 	conf.AiProvider = "Claude API"
 	_, err = askAi(conf, "/bin/sh", "edit videos")
 	assert.ErrorContains(t, err, "ANTHROPIC_API_KEY")
+}
+
+// starts pacseek on a simulated screen. The AUR knows a single package: "aur-tool"
+func (suite *pacseekTestSuite) startUI(conf *config.Settings, flags args.Flags) (*UI, tcell.SimulationScreen) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"results":[{"Name":"aur-tool","PackageBase":"aur-tool"}]}`))
+	}))
+	suite.T().Cleanup(srv.Close)
+	conf.AurRpcUrl = srv.URL
+
+	ps, err := New(conf, flags)
+	suite.Require().Nil(err, err)
+	screen := tcell.NewSimulationScreen("UTF-8")
+	ps.app.SetScreen(screen)
+	screen.SetSize(120, 40)
+	go ps.Start()
+	suite.T().Cleanup(ps.app.Stop)
+
+	return ps, screen
+}
+
+// returns the names shown in the package list
+func (ps *UI) listedPackages() []string {
+	names := []string{}
+	ps.app.QueueUpdate(func() {
+		for i := 1; i < ps.tablePackages.GetRowCount(); i++ {
+			names = append(names, ps.tablePackages.GetCell(i, 0).Text)
+		}
+	})
+	return names
+}
+
+// returns the text shown in the status bar
+func (ps *UI) shownMessage() string {
+	msg := ""
+	ps.app.QueueUpdate(func() {
+		msg = ps.textMessage.GetText(true)
+	})
+	return msg
+}
+
+func (suite *pacseekTestSuite) TestAiSearch() {
+	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
+	started := path.Join(suite.T().TempDir(), "started")
+	conf := config.Defaults()
+	conf.AiCommand = "cat > " + started + "; sleep 1; printf 'pacman\\ninvented\\naur-tool\\nglibc\\n'"
+	ps, screen := suite.startUI(conf, args.Flags{SearchTerm: "glibc"})
+	suite.Eventually(func() bool {
+		selected := false
+		ps.app.QueueUpdate(func() { selected = ps.selectedPackage != nil })
+		return selected
+	}, 5*time.Second, 20*time.Millisecond)
+
+	// switch on, off and on again
+	title := func() string {
+		t := ""
+		ps.app.QueueUpdate(func() { t = ps.inputSearch.GetTitle() })
+		return t
+	}
+	for _, exp := range []string{"AI search", "", "AI search"} {
+		before := title()
+		screen.InjectKey(tcell.KeyCtrlT, 0, tcell.ModNone)
+		suite.Eventually(func() bool { return title() != before }, time.Second, 10*time.Millisecond)
+		suite.Contains(title(), exp)
+	}
+
+	// search. Nothing can be installed or removed while waiting for the AI
+	ps.app.QueueUpdate(func() { ps.inputSearch.SetText("Manage My Packages") })
+	screen.InjectKey(tcell.KeyEnter, 0, tcell.ModNone)
+	suite.Eventually(func() bool { _, err := os.Stat(started); return err == nil }, 5*time.Second, 10*time.Millisecond)
+	ps.app.QueueUpdate(func() { suite.Nil(ps.selectedPackage) })
+	suite.Empty(ps.listedPackages())
+
+	// packages are shown in the order of the AI and the first one is selected
+	suite.Eventually(func() bool { return len(ps.listedPackages()) > 0 }, 5*time.Second, 20*time.Millisecond)
+	suite.Equal([]string{"pacman", "aur-tool", "glibc"}, ps.listedPackages())
+	ps.app.QueueUpdate(func() { suite.Equal("pacman", ps.selectedPackage.Name) })
+	b, _ := os.ReadFile(started)
+	suite.True(strings.HasSuffix(string(b), "Manage My Packages"), "description has been changed")
+
+	// second search comes from the cache
+	suite.Nil(os.Remove(started))
+	ps.app.QueueUpdate(func() { ps.search("Manage My Packages") })
+	suite.Equal([]string{"pacman", "aur-tool", "glibc"}, ps.listedPackages())
+	_, err := os.Stat(started)
+	suite.True(os.IsNotExist(err), "AI has been asked again")
+}
+
+func (suite *pacseekTestSuite) TestAiSearchNoResults() {
+	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
+	for command, exp := range map[string]string{
+		"echo invented":                  "No packages found",
+		"echo Sorry, I can not do that.": "No packages found",
+		"echo not logged in >&2; exit 1": "not logged in",
+	} {
+		conf := config.Defaults()
+		conf.AiCommand = command
+		ps, _ := suite.startUI(conf, args.Flags{SearchTerm: "edit videos", AiSearch: true})
+
+		suite.Eventually(func() bool { return strings.Contains(ps.shownMessage(), exp) }, 5*time.Second, 20*time.Millisecond, command)
+		suite.Empty(ps.listedPackages())
+	}
+}
+
+func (suite *pacseekTestSuite) TestAiSearchDisabledAur() {
+	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
+	conf := config.Defaults()
+	conf.AiCommand = "echo aur-tool; echo glibc"
+	conf.DisableAur = true
+	ps, _ := suite.startUI(conf, args.Flags{SearchTerm: "c library", AiSearch: true})
+
+	suite.Eventually(func() bool { return len(ps.listedPackages()) > 0 }, 5*time.Second, 20*time.Millisecond)
+	suite.Equal([]string{"glibc"}, ps.listedPackages())
+}
+
+func (suite *pacseekTestSuite) TestSaveAiSettings() {
+	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
+	ps, _ := suite.startUI(config.Defaults(), args.Flags{})
+
+	ps.app.QueueUpdate(func() {
+		ps.formSettings.GetFormItemByLabel("AI provider: ").(*tview.DropDown).SetCurrentOption(1)
+		ps.formSettings.GetFormItemByLabel("AI command: ").(*tview.InputField).SetText("gemini -p ''")
+		ps.formSettings.GetFormItemByLabel("Claude API model: ").(*tview.InputField).SetText("claude-haiku-5-5")
+		suite.True(ps.settingsChanged)
+		ps.saveSettings(false)
+	})
+
+	conf, err := config.Load()
+	suite.Nil(err, err)
+	suite.Equal("Claude API", conf.AiProvider)
+	suite.Equal("gemini -p ''", conf.AiCommand)
+	suite.Equal("claude-haiku-5-5", conf.AiModel)
 }

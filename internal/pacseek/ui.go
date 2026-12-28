@@ -3,7 +3,6 @@ package pacseek
 import (
 	"io"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 
@@ -71,6 +70,7 @@ type UI struct {
 	sortAscending   bool
 	isArm           bool
 	flags           args.Flags
+	aiSearch        bool
 
 	tableDetailsMore bool
 
@@ -129,6 +129,9 @@ func New(conf *config.Settings, flags args.Flags) (*UI, error) {
 	ui.applyGlyphStyle()
 	ui.setupKeyBindings()
 	ui.setupSettingsForm()
+	if flags.AiSearch {
+		ui.toggleAiSearch()
+	}
 
 	return &ui, nil
 }
@@ -137,7 +140,7 @@ func New(conf *config.Settings, flags args.Flags) (*UI, error) {
 func (ps *UI) Start() error {
 	if ps.flags.SearchTerm != "" {
 		ps.inputSearch.SetText(ps.flags.SearchTerm)
-		ps.displayPackages(strings.ToLower(ps.flags.SearchTerm))
+		ps.search(ps.flags.SearchTerm)
 	} else {
 		if ps.flags.ShowInstalled {
 			ps.displayInstalled(ps.flags.ShowUpdates)

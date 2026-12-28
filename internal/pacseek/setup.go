@@ -35,7 +35,8 @@ func (ps *UI) createComponents() {
 	ps.flexRoot.SetBorder(true).
 		SetTitleAlign(tview.AlignLeft)
 	ps.inputSearch.SetLabelStyle(tcell.StyleDefault.Bold(true)).
-		SetBorder(true)
+		SetBorder(true).
+		SetTitleAlign(tview.AlignLeft)
 	if ps.conf.EnableAutoSuggest {
 		ps.inputSearch.SetAutocompleteFunc(ps.autoComplete)
 	}
@@ -110,7 +111,7 @@ func (ps *UI) applyColors() {
 	ps.flexRoot.SetTitleColor(ps.conf.Colors().Title).SetBackgroundColor(ps.conf.Colors().DefaultBackground)
 	ps.formSettings.SetTitleColor(ps.conf.Colors().Title).SetBackgroundColor(ps.conf.Colors().DefaultBackground)
 	ps.tableDetails.SetTitleColor(ps.conf.Colors().Title).SetBackgroundColor(ps.conf.Colors().DefaultBackground)
-	ps.inputSearch.SetFieldBackgroundColor(ps.conf.Colors().SearchBar).SetBackgroundColor(ps.conf.Colors().DefaultBackground)
+	ps.inputSearch.SetFieldBackgroundColor(ps.conf.Colors().SearchBar).SetTitleColor(ps.conf.Colors().Title).SetBackgroundColor(ps.conf.Colors().DefaultBackground)
 	ps.inputSearch.SetAutocompleteStyles(ps.conf.Colors().SettingsDropdownNotSelected, tcell.StyleDefault, tcell.StyleDefault.Reverse(true))
 	ps.textPkgbuild.SetTitleColor(ps.conf.Colors().Title).SetBackgroundColor(ps.conf.Colors().DefaultBackground)
 	ps.tableNews.SetTitleColor(ps.conf.Colors().Title).SetBackgroundColor(ps.conf.Colors().DefaultBackground)
@@ -156,7 +157,7 @@ func (ps *UI) applyColors() {
 
 // apply drop-down colors
 func (ps *UI) applyDropDownColors() {
-	for _, title := range []string{"Search mode: ", "Search by: ", "Color scheme: ", "Border style: ", "Glyph style: "} {
+	for _, title := range []string{"Search mode: ", "Search by: ", "Color scheme: ", "Border style: ", "Glyph style: ", "AI provider: "} {
 		if dd, ok := ps.formSettings.GetFormItemByLabel(title).(*tview.DropDown); ok {
 			dd.SetListStyles(tcell.StyleDefault.Background(ps.conf.Colors().SettingsDropdownNotSelected).Foreground(ps.conf.Colors().SettingsFieldText),
 				tcell.StyleDefault.Background(ps.conf.Colors().SettingsFieldText).Foreground(ps.conf.Colors().SettingsDropdownNotSelected))
@@ -336,6 +337,12 @@ func (ps *UI) setupKeyBindings() {
 			return nil
 		}
 
+		// CTRL+T - Toggle AI search
+		if event.Key() == tcell.KeyCtrlT {
+			ps.toggleAiSearch()
+			return nil
+		}
+
 		// Shift+Left - decrease size of left container
 		if event.Key() == tcell.KeyLeft && event.Modifiers() == tcell.ModShift {
 			if ps.leftProportion != 1 {
@@ -378,7 +385,7 @@ func (ps *UI) setupKeyBindings() {
 				ps.displayMessage("Minimum number of characters is 2", true)
 				return
 			}
-			ps.displayPackages(ps.lastSearchTerm)
+			ps.search(ps.inputSearch.GetText())
 		} else if key == tcell.KeyTAB {
 			ps.app.SetFocus(ps.tablePackages)
 		}
@@ -581,6 +588,10 @@ func (ps *UI) saveSettings(defaults bool) {
 					ps.displayMessage("Can't convert package column width value to int", true)
 					return
 				}
+			case "AI command: ":
+				ps.conf.AiCommand = txt
+			case "Claude API model: ":
+				ps.conf.AiModel = txt
 			}
 		} else if dd, ok := item.(*tview.DropDown); ok {
 			_, opt := dd.GetCurrentOption()
@@ -595,6 +606,8 @@ func (ps *UI) saveSettings(defaults bool) {
 				ps.conf.BorderStyle = opt
 			case "Glyph style: ":
 				ps.conf.GlyphStyle = opt
+			case "AI provider: ":
+				ps.conf.AiProvider = opt
 			}
 		} else if cb, ok := item.(*tview.Checkbox); ok {
 			switch cb.GetLabel() {

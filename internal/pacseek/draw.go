@@ -29,6 +29,7 @@ func (ps *UI) drawSettingsFields(disableAur, disableCache, separateAurCommands, 
 	cIndex := util.IndexOf(config.ColorSchemes(), ps.conf.ColorScheme)
 	bIndex := util.IndexOf(config.BorderStyles(), ps.conf.BorderStyle)
 	gIndex := util.IndexOf(config.GlyphStyles(), ps.conf.GlyphStyle)
+	aIndex := util.IndexOf(config.AiProviders(), ps.conf.AiProvider)
 
 	// handle text/drop-down field changes
 	sc := func(txt string) {
@@ -167,7 +168,14 @@ func (ps *UI) drawSettingsFields(disableAur, disableCache, separateAurCommands, 
 	})
 	ps.formSettings.AddCheckbox("Separate Deps with Newline: ", ps.conf.SepDepsWithNewLine, func(checked bool) {
 		ps.settingsChanged = true
-	})
+	}).
+		AddDropDown("AI provider: ", config.AiProviders(), aIndex, func(text string, index int) {
+			if text != ps.conf.AiProvider {
+				ps.settingsChanged = true
+			}
+		}).
+		AddInputField("AI command: ", ps.conf.AiCommand, 40, nil, sc).
+		AddInputField("Claude API model: ", ps.conf.AiModel, 40, nil, sc)
 
 	ps.applyDropDownColors()
 

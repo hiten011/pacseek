@@ -1,6 +1,7 @@
 package pacseek
 
 import (
+	"errors"
 	"os/exec"
 	"sort"
 	"strings"
@@ -12,6 +13,25 @@ import (
 	"github.com/moson-mo/pacseek/internal/util"
 	"github.com/rivo/tview"
 )
+
+// searches for packages by name or, when AI search is on, by description
+func (ps *UI) search(text string) {
+	if ps.aiSearch {
+		ps.displayAiPackages(text)
+		return
+	}
+	ps.displayPackages(strings.ToLower(text))
+}
+
+// switches between normal and AI search
+func (ps *UI) toggleAiSearch() {
+	ps.aiSearch = !ps.aiSearch
+	title := ""
+	if ps.aiSearch {
+		title = " [::b]AI search "
+	}
+	ps.inputSearch.SetTitle(title)
+}
 
 // gets packages from repos/AUR and displays them
 func (ps *UI) displayPackages(text string) {
@@ -113,6 +133,77 @@ func (ps *UI) displayPackages(text string) {
 		// draw packages
 		ps.app.QueueUpdateDraw(func() {
 			showFunc()
+		})
+	}()
+}
+
+// asks an AI for packages and displays the ones that exist in repos/AUR
+func (ps *UI) displayAiPackages(text string) {
+	var packages []Package
+	cacheKey := "#ai#" + text
+
+	showFunc := func() {
+		ps.shownPackages = packages
+		ps.drawPackageListContent(packages, ps.conf.PackageColumnWidth)
+		if ps.flexRight.GetItem(0) == ps.formSettings {
+			ps.flexRight.Clear()
+			ps.flexRight.AddItem(ps.tableDetails, 0, 1, false)
+		}
+		if len(packages) > 0 {
+			ps.tablePackages.Select(1, 0)
+		}
+	}
+
+	// check cache first
+	if packagesCache, found := ps.cacheSearch.Get(cacheKey); found {
+		packages = packagesCache.([]Package)
+		showFunc()
+		return
+	}
+
+	// remove the previous selection, ENTER would still install or remove it
+	if ps.selectedPackage != nil {
+		ps.selectedPackage = nil
+		ps.tableDetails.Clear().
+			SetTitle("")
+	}
+	ps.tablePackages.Clear().
+		SetCellSimple(0, 0, "Asking AI, please wait...")
+
+	go func() {
+		ps.locker.Lock()
+		ps.startSpinner()
+		defer func() {
+			ps.locker.Unlock()
+			ps.stopSpinner()
+		}()
+
+		names, err := askAi(ps.conf, ps.shell, text)
+		if len(names) > 0 {
+			infos := ps.getInfo("repo", names...).Results
+			if !ps.conf.DisableAur {
+				aurInfos := ps.getInfo("AUR", names...)
+				if aurInfos.Error != "" {
+					err = errors.New(aurInfos.Error)
+				}
+				infos = append(infos, aurInfos.Results...)
+			}
+			packages = rankPackages(names, infos, aiMaxResults)
+		}
+
+		// get info records and store in cache
+		if err == nil && len(packages) > 0 {
+			ps.cacheSearchAndPackageInfo(packages, cacheKey)
+		}
+
+		// draw packages
+		ps.app.QueueUpdateDraw(func() {
+			showFunc()
+			if err != nil {
+				ps.displayMessage(err.Error(), true)
+			} else if len(packages) == 0 {
+				ps.displayMessage("No packages found for: "+text, false)
+			}
 		})
 	}()
 }
@@ -247,8 +338,9 @@ func (ps *UI) displayHelp() {
 		SetCellSimple(10, 0, "CTRL+O: Open URL for selected package").
 		SetCellSimple(11, 0, "CTRL+G: Show list of upgradeable packages").
 		SetCellSimple(12, 0, "CTRL+L: Show list of all installed packages").
-		SetCellSimple(14, 0, "CTRL+Q / ESC: Quit").
-		SetCell(16, 0, &tview.TableCell{
+		SetCellSimple(13, 0, "CTRL+T: Switch AI search on / off").
+		SetCellSimple(15, 0, "CTRL+Q / ESC: Quit").
+		SetCell(17, 0, &tview.TableCell{
 			Text:            "For detailed instructions, please check the man page or visit the [::b]Wiki",
 			Color:           tcell.ColorWhite,
 			BackgroundColor: ps.conf.Colors().DefaultBackground,
@@ -488,7 +580,7 @@ func (ps *UI) displayInstalled(displayUpdatesAfter bool) {
 
 // auto-complete function for our input field
 func (ps *UI) autoComplete(text string) []string {
-	if len(text) > 1 {
+	if len(text) > 1 && !ps.aiSearch {
 		cached, found := ps.cacheSearch.Get("suggest-" + text)
 		if found {
 			return cached.([]string)
