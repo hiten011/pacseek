@@ -46,8 +46,13 @@ func (ps *UI) displayPackages(text string) {
 		var err error
 		var localPackages []Package
 
+		by := ps.conf.SearchBy
+		if ps.flags.SearchDescription {
+			by = "Name & Description"
+		}
+
 		// search repositories
-		packages, localPackages, err = searchRepos(ps.alpmHandle, text, ps.conf.SearchMode, ps.conf.SearchBy, ps.conf.MaxResults)
+		packages, localPackages, err = searchRepos(ps.alpmHandle, text, ps.conf.SearchMode, by, ps.conf.MaxResults)
 		if err != nil {
 			ps.app.QueueUpdateDraw(func() {
 				ps.displayMessage(err.Error(), true)
@@ -55,7 +60,7 @@ func (ps *UI) displayPackages(text string) {
 		}
 		// search AUR
 		if !ps.conf.DisableAur {
-			aurPackages, err := searchAur(ps.conf.AurRpcUrl, text, ps.conf.AurTimeout, ps.conf.SearchMode, ps.conf.SearchBy, ps.conf.MaxResults)
+			aurPackages, err := searchAur(ps.conf.AurRpcUrl, text, ps.conf.AurTimeout, ps.conf.SearchMode, by, ps.conf.MaxResults)
 			if err != nil {
 				ps.app.QueueUpdateDraw(func() {
 					ps.displayMessage(err.Error(), true)

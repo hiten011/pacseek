@@ -637,6 +637,8 @@ func (ps *UI) saveSettings(defaults bool) {
 	}
 	ps.displayMessage(msg, false)
 	ps.settingsChanged = false
+	// the "Search by" just saved replaces the -d override
+	ps.flags.SearchDescription = false
 	ps.cacheSearch.Flush()
 	if ps.conf.DisableCache {
 		ps.cacheInfo.Flush()

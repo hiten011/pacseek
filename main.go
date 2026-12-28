@@ -17,6 +17,7 @@ Usage: pacseek [OPTION] [SEARCH-TERM]
 	-m	Monochrome mode
 	-u	show upgrades after startup
 	-i	show installed packages after startup
+	-d	search package descriptions as well as names
 
 Examples:
 
@@ -25,6 +26,9 @@ pacseek -r core,extra linux
 
 pacseek -ui
 -> Show installed packages and a list of upgradeable packages
+
+pacseek -d pdf
+-> Searches for "pdf" in package names and descriptions
 
 pacseek pacseek
 -> Searches for "pacseek" in all repositories
