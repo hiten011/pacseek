@@ -111,6 +111,13 @@ func (ps *UI) drawSettingsFields(disableAur, disableCache, separateAurCommands, 
 		AddCheckbox("Enable Auto-suggest: ", ps.conf.EnableAutoSuggest, func(checked bool) {
 			ps.settingsChanged = true
 		}).
+		AddDropDown("AI provider: ", config.AiProviders(), aIndex, func(text string, index int) {
+			if text != ps.conf.AiProvider {
+				ps.settingsChanged = true
+			}
+		}).
+		AddInputField("AI command: ", ps.conf.AiCommand, 40, nil, sc).
+		AddInputField("Claude API model: ", ps.conf.AiModel, 40, nil, sc).
 		AddCheckbox("Compute \"Required by\": ", ps.conf.ComputeRequiredBy, func(checked bool) {
 			ps.settingsChanged = true
 		}).
@@ -168,14 +175,7 @@ func (ps *UI) drawSettingsFields(disableAur, disableCache, separateAurCommands, 
 	})
 	ps.formSettings.AddCheckbox("Separate Deps with Newline: ", ps.conf.SepDepsWithNewLine, func(checked bool) {
 		ps.settingsChanged = true
-	}).
-		AddDropDown("AI provider: ", config.AiProviders(), aIndex, func(text string, index int) {
-			if text != ps.conf.AiProvider {
-				ps.settingsChanged = true
-			}
-		}).
-		AddInputField("AI command: ", ps.conf.AiCommand, 40, nil, sc).
-		AddInputField("Claude API model: ", ps.conf.AiModel, 40, nil, sc)
+	})
 
 	ps.applyDropDownColors()
 

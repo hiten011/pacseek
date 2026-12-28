@@ -14,6 +14,8 @@ Focus always begins in **1. Search box**.
 | `pacseek -d pdf` | Searches names AND descriptions, for this run only |
 | `pacseek -d` | Empty search box; searches typed there include descriptions |
 | `pacseek -d "pdf editor"` | Quotes for more than one word; matched as one phrase |
+| `pacseek --ai "edit videos"` | Asks an AI for packages; searches typed later go to the AI too |
+| `pacseek --ai` | Empty search box in AI search |
 | `-i` | Installed packages are listed |
 | `-u` | Upgrades are shown on the right |
 | `-ui` | Both of the above |
@@ -38,7 +40,7 @@ flowchart LR
     s6["<b>6. Upgrades panel</b><br>click Sysupgrade → 7<br>click Rebuild / Update → 7<br>click package name: details<br>click new version → 4"]
     s7["<b>7. Running a command</b><br>yay / paru / other<br>when done → back"]
     s8["<b>8. Save changes?</b><br>Tab: choose Yes / No<br>Enter → exit"]
-    all["<b>Works everywhere</b><br>Ctrl+S → 5<br>Ctrl+P → 4<br>Ctrl+G → 6<br>Ctrl+U / Ctrl+A → 7<br>Ctrl+L: installed<br>Ctrl+N: help<br>Ctrl+B: about<br>Ctrl+O: website<br>Ctrl+W: clear cache<br>Shift+Left / Right: resize<br>Ctrl+Q / Esc: quit<br>(→ 8 if unsaved)"]
+    all["<b>Works everywhere</b><br>Ctrl+S → 5<br>Ctrl+P → 4<br>Ctrl+G → 6<br>Ctrl+U / Ctrl+A → 7<br>Ctrl+L: installed<br>Ctrl+T: AI search<br>Ctrl+N: help<br>Ctrl+B: about<br>Ctrl+O: website<br>Ctrl+W: clear cache<br>Shift+Left / Right: resize<br>Ctrl+Q / Esc: quit<br>(→ 8 if unsaved)"]
 
     s1 <--> s2
     s1 <--> s3
@@ -62,6 +64,7 @@ flowchart LR
 | Ctrl+P | Open PKGBUILD of the selected package, or close it | 4, or 2 when closing |
 | Ctrl+G | Show upgrades | 6 |
 | Ctrl+L | List installed packages | stays |
+| Ctrl+T | Switch AI search on or off. The search box is titled "AI search" while it is on | stays |
 | Ctrl+N | Show key help (nothing visible while the PKGBUILD viewer is open) | stays |
 | Ctrl+B | Show about (nothing visible while the PKGBUILD viewer or settings are open) | stays |
 | Ctrl+O | Open the selected package's website | stays |
@@ -80,6 +83,7 @@ flowchart LR
 |---|---|---|
 | Type text | Edits the search | stays |
 | Enter | 2+ characters: search. Empty: list installed packages. 1 character: error message. Results appear in the list, closest match selected | stays |
+| Enter, in AI search | Asks the AI for packages that fit your description. The list is empty while waiting, then shows up to 10 packages, best match first | stays |
 | Tab | Go to the package list | 2 |
 | Down | Go to the package list. Does not leave the box when auto-suggest is enabled in settings | 2 |
 | Ctrl+Right | Enter the right side: settings if open, else details if longer than the screen | 5 or 3, else stays |
@@ -133,6 +137,7 @@ Opened by Ctrl+S.
 | Up / Down in a drop-down | Work the drop-down; use Tab or Ctrl+Up / Ctrl+Down to move on | stays |
 | Space, Enter | Toggle checkbox, press button or open drop-down | stays |
 | "Search by" = "Name & Description" | The permanent way to include descriptions in searches | stays |
+| "AI provider", "AI command", "Claude API model" | How the AI search reaches the AI | stays |
 | "Apply & Save" button | Writes `~/.config/pacseek/config.json`; also ends the `-d` override for this run | stays |
 | "Defaults" button | Restores and saves the defaults | stays |
 | Esc | Close and discard unsaved field changes | 1 |

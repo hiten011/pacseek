@@ -60,6 +60,12 @@ Show installed packages after startup
 Search package descriptions as well as names
 
 .TP
+.B \-\-ai
+Describe what you want to do in the
+.I search\-term
+and let an AI find packages
+
+.TP
 .BR \-h ", " \-\-help
 Display help and exit
 
@@ -118,6 +124,10 @@ Show list of upgradable packages
 .TP
 .B Ctrl+l
 Show list of all installed packages
+
+.TP
+.B Ctrl+t
+Switch AI search on/off
 
 .TP
 .B Ctrl+b
@@ -473,6 +483,40 @@ When enabled, pacseek will separate the list of
 
 The default is
 .IR true .
+
+.TP
+.BI "\(dqAiProvider\(dq\fR: " \(dqstring\(dq
+How to reach the AI for the AI search. With
+.I AI command
+(default), the command from
+.B AiCommand
+is run. With
+.IR "Claude API" ,
+the API is called with the key from the environment variable
+.BR ANTHROPIC_API_KEY .
+API calls are billed to your account.
+
+.TP
+.BI "\(dqAiCommand\(dq\fR: " \(dqstring\(dq
+Command for the AI search. It gets the prompt and your description on stdin and
+has to print the package names, one per line.
+
+The default is
+.IR "claude \-p \-\-safe\-mode \-\-tools \(dq\(dq \-\-no\-session\-persistence" .
+
+.TP
+.BI "\(dqAiModel\(dq\fR: " \(dqstring\(dq
+Model for the
+.IR "Claude API" .
+
+The default is
+.IR claude\-opus\-5\-6 .
+
+.SS AI prompt
+
+.PP
+The instructions for the AI can be replaced by creating the file
+.IR ~/.config/pacseek/ai\-prompt.md .
 
 .SS Glyph customization
 
