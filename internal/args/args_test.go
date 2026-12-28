@@ -36,3 +36,32 @@ func TestParseSearchDescription(t *testing.T) {
 		})
 	}
 }
+
+func TestParseAiSearch(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		ai   bool
+		term string
+	}{
+		{"flag with description", []string{"--ai", "edit videos"}, true, "edit videos"},
+		{"flag only", []string{"--ai"}, true, ""},
+		{"without flag", []string{"pdf"}, false, "pdf"},
+	}
+
+	oldArgs, oldCommandLine := os.Args, getopt.CommandLine
+	defer func() { os.Args, getopt.CommandLine = oldArgs, oldCommandLine }()
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			getopt.CommandLine = getopt.New()
+			os.Args = append([]string{"pacseek"}, c.args...)
+
+			flags := Parse()
+
+			assert.False(t, flags.Help)
+			assert.Equal(t, c.ai, flags.AiSearch)
+			assert.Equal(t, c.term, flags.SearchTerm)
+		})
+	}
+}

@@ -15,6 +15,7 @@ type Flags struct {
 	ShowUpdates       bool
 	ShowInstalled     bool
 	SearchDescription bool
+	AiSearch          bool
 	Help              bool
 }
 
@@ -27,6 +28,7 @@ func Parse() Flags {
 	upd := getopt.Bool('u', "Show updates after startup")
 	inst := getopt.Bool('i', "Show installed packages after startup")
 	desc := getopt.Bool('d', "Search package descriptions as well as names")
+	ai := getopt.BoolLong("ai", 0, "Describe what you want to do and let an AI find packages")
 	help := getopt.BoolLong("help", 'h', "Show usage / help")
 	qhelp := getopt.BoolLong("?", '?', "Show usage / help")
 
@@ -44,6 +46,7 @@ func Parse() Flags {
 		ShowUpdates:       *upd,
 		ShowInstalled:     *inst,
 		SearchDescription: *desc,
+		AiSearch:          *ai,
 	}
 
 	if len(*repos) > 0 {
