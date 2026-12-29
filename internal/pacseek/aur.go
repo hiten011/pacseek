@@ -5,10 +5,24 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 )
+
+var aurNameRegex = regexp.MustCompile(`^[a-zA-Z0-9@_+][a-zA-Z0-9@._+-]*$`)
+
+// removes packages with invalid names. Names are passed to a shell when installing a package
+func validPackages(packages []InfoRecord) []InfoRecord {
+	valid := []InfoRecord{}
+	for _, pkg := range packages {
+		if aurNameRegex.MatchString(pkg.Name) && aurNameRegex.MatchString(pkg.PackageBase) {
+			valid = append(valid, pkg)
+		}
+	}
+	return valid
+}
 
 // calls the AUR rpc API (suggest type) and returns found packages (beginning with "term")
 func searchAur(aurUrl, term string, timeout int, mode string, by string, maxResults int) ([]Package, error) {
@@ -45,6 +59,8 @@ func searchAur(aurUrl, term string, timeout int, mode string, by string, maxResu
 	if s.Error != "" {
 		return packages, errors.New(s.Error)
 	}
+
+	s.Results = validPackages(s.Results)
 
 	// we need to sort our results here. The official aurweb /rpc endpoint is not ordering by name...
 	sort.Slice(s.Results, func(i, j int) bool {
@@ -107,6 +123,7 @@ func infoAur(aurUrl string, timeout int, pkg ...string) SearchResults {
 	if err != nil {
 		return SearchResults{Error: err.Error()}
 	}
+	p.Results = validPackages(p.Results)
 	for i := 0; i < len(p.Results); i++ {
 		p.Results[i].Source = "AUR"
 	}
