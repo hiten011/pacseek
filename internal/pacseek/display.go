@@ -58,6 +58,7 @@ func (ps *UI) displayPackages(text string) {
 			return
 		}
 		ps.shownPackages = packages
+		ps.shownCacheKey = text
 		best := bestMatch(text, packages) + 1
 		ps.drawPackageListContent(packages, ps.conf.PackageColumnWidth)
 		if ps.flexRight.GetItem(0) == ps.formSettings {
@@ -165,6 +166,7 @@ func (ps *UI) displayAiPackages(text string) {
 	showFunc := func() {
 		// keep the order of the AI in our cache when the list is being sorted
 		ps.shownPackages = append([]Package{}, packages...)
+		ps.shownCacheKey = cacheKey
 		ps.drawPackageListContent(packages, ps.conf.PackageColumnWidth)
 		if ps.flexRight.GetItem(0) == ps.formSettings {
 			if ps.formSettings.HasFocus() {
@@ -193,6 +195,11 @@ func (ps *UI) displayAiPackages(text string) {
 		ps.selectedPackage = nil
 		ps.tableDetails.Clear().
 			SetTitle("")
+	}
+	// the PKGBUILD can't be closed without a selected package
+	if ps.flexRight.GetItem(0) == ps.textPkgbuild {
+		ps.flexRight.Clear().
+			AddItem(ps.tableDetails, 0, 1, false)
 	}
 	ps.tablePackages.Clear().
 		SetCellSimple(0, 0, "Asking AI, please wait...")

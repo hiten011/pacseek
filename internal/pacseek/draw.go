@@ -780,17 +780,13 @@ func getDependenciesJoined(i InfoRecord, installedIcon, notInstalledicon string,
 // updates the "install state" of all packages in cache and package list
 func (ps *UI) updateInstalledState() {
 	// update cached packages
-	sterm := strings.ToLower(ps.inputSearch.GetText())
-	if ps.aiSearch {
-		sterm = "#ai#" + ps.inputSearch.GetText()
-	}
-	cpkg, exp, found := ps.cacheSearch.GetWithExpiration(sterm)
+	cpkg, exp, found := ps.cacheSearch.GetWithExpiration(ps.shownCacheKey)
 	if found {
 		scpkg := cpkg.([]Package)
 		for i := 0; i < len(scpkg); i++ {
 			scpkg[i].IsInstalled = isPackageInstalled(ps.alpmHandle, scpkg[i].Name)
 		}
-		ps.cacheSearch.Set(sterm, scpkg, time.Until(exp))
+		ps.cacheSearch.Set(ps.shownCacheKey, scpkg, time.Until(exp))
 	}
 
 	// update currently shown packages

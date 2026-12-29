@@ -56,11 +56,15 @@ func TestUpdateAurList(t *testing.T) {
 		assert.Nil(t, updateAurList(srv.URL, dir, time.Second))
 		b, _ = os.ReadFile(file)
 		assert.Equal(t, exp, string(b))
+
+		// don't let every search wait for a server that doesn't work
+		assert.Nil(t, updateAurList(srv.URL, dir, time.Second))
 	}
 	assert.Equal(t, 3, requests)
 
 	// updated after a day
 	content = `[{"Name":"new"}]`
+	assert.Nil(t, os.Chtimes(file, old, old))
 	assert.Nil(t, updateAurList(srv.URL, dir, time.Second))
 	b, _ = os.ReadFile(file)
 	assert.True(t, strings.HasPrefix(string(b), "new | "))

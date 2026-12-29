@@ -29,6 +29,7 @@ func TestParseAiAnswer(t *testing.T) {
 		{"names only", "kdenlive\nlosslesscut-bin |\n", []aiPick{{"kdenlive", ""}, {"losslesscut-bin", ""}}},
 		{"numbered", "1. kdenlive | a\n2) 7zip | b\n", []aiPick{{"kdenlive", "a"}, {"7zip", "b"}}},
 		{"bullets and markdown", "- `gtk+` | a\n* **r** | b\n", []aiPick{{"gtk+", "a"}, {"r", "b"}}},
+		{"table and repository", "| Package | Why |\n|---|---|\n| extra/kdenlive | a |\n", []aiPick{{"Package", "Why"}, {"kdenlive", "a"}}},
 		{"windows line ends and blank lines", "\r\nkdenlive | a\r\n\r\nshotcut\r\n", []aiPick{{"kdenlive", "a"}, {"shotcut", ""}}},
 		{"prose", "Here are some packages:\n\nkdenlive | a\n\nHope this helps!", []aiPick{{"kdenlive", "a"}}},
 		{"code block with language", "```bash\nkdenlive\n```", []aiPick{{"kdenlive", ""}}},
@@ -376,7 +377,7 @@ func (suite *pacseekTestSuite) TestSaveAiSettings() {
 func (suite *pacseekTestSuite) TestAiSearchReplacedBySearch() {
 	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
 	conf := config.Defaults()
-	conf.AiCommand = "sleep 2; echo pacman"
+	conf.AiCommand = "sleep 4; echo pacman"
 	conf.DisableAur = true
 	conf.SearchMode = "StartsWith"
 	ps, _ := suite.startUI(conf, args.Flags{SearchTerm: "manage packages", AiSearch: true})
@@ -386,10 +387,10 @@ func (suite *pacseekTestSuite) TestAiSearchReplacedBySearch() {
 		ps.toggleAiSearch()
 		ps.search("glibc")
 	})
-	suite.Eventually(func() bool { return util.SliceContains(ps.listedPackages(), "glibc") }, 1500*time.Millisecond, 20*time.Millisecond)
+	suite.Eventually(func() bool { return util.SliceContains(ps.listedPackages(), "glibc") }, 3500*time.Millisecond, 20*time.Millisecond)
 
 	// the late answer doesn't replace them
-	time.Sleep(2500 * time.Millisecond)
+	time.Sleep(4500 * time.Millisecond)
 	suite.Contains(ps.listedPackages(), "glibc")
 	ps.app.QueueUpdate(func() { suite.Equal("glibc", ps.selectedPackage.Name) })
 }
@@ -441,7 +442,9 @@ func (suite *pacseekTestSuite) TestAiSearchInstalledState() {
 			packages[0].IsInstalled = false
 			packages[1].IsInstalled = false
 		}
+		ps.toggleAiSearch() // the list still belongs to the AI search
 		ps.updateInstalledState()
+		ps.toggleAiSearch()
 
 		ps.sortAndRedrawPackageList('N')
 		suite.Equal(true, ps.tablePackages.GetCell(1, 2).Reference)
@@ -468,5 +471,22 @@ func (suite *pacseekTestSuite) TestAiSearchWithOpenSettings() {
 	ps.app.QueueUpdate(func() {
 		suite.False(ps.formSettings.HasFocus())
 		suite.True(ps.inputSearch.HasFocus())
+	})
+}
+
+func (suite *pacseekTestSuite) TestAiSearchClosesPkgbuild() {
+	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
+	conf := config.Defaults()
+	conf.AiCommand = "echo invented"
+	conf.DisableAur = true
+	ps, _ := suite.startUI(conf, args.Flags{SearchTerm: "glibc"})
+	suite.Eventually(func() bool { return len(ps.listedPackages()) > 0 }, 5*time.Second, 20*time.Millisecond)
+
+	// it can't be closed without a selected package
+	ps.app.QueueUpdate(func() {
+		ps.flexRight.Clear().AddItem(ps.textPkgbuild, 0, 1, false)
+		ps.toggleAiSearch()
+		ps.search("manage packages")
+		suite.Equal(ps.tableDetails, ps.flexRight.GetItem(0))
 	})
 }

@@ -31,8 +31,8 @@ type aiPick struct {
 	Reason string
 }
 
-// a line with "name | reason". List markers and markdown formatting are tolerated, code fences (```bash) are not names
-var aiAnswerRegex = regexp.MustCompile("(?m)^[ \t]*(?:(?:[-*•]|[0-9]+[.)])[ \t]+)?[`*]{0,2}([a-zA-Z0-9@_+][a-zA-Z0-9@._+-]*)[`*]{0,2}[ \t]*(?:\\|[ \t]*(.*?))?[ \t\r]*$")
+// a line with "name | reason". List markers, tables, repository names and markdown formatting are tolerated, code fences (```bash) are not names
+var aiAnswerRegex = regexp.MustCompile("(?m)^[ \t|]*(?:(?:[-*•]|[0-9]+[.)])[ \t]+)?[`*]{0,2}(?:[a-z0-9-]+/)?([a-zA-Z0-9@_+][a-zA-Z0-9@._+-]*)[`*]{0,2}[ \t]*(?:\\|[ \t]*(.*?))?[ \t\r|]*$")
 
 // asks the configured AI for packages, best match first. "dir" contains the package lists
 func askAi(conf *config.Settings, shell, dir string, installed []string, text string) ([]aiPick, error) {

@@ -97,7 +97,8 @@ func writeOfficialList(h *alpm.Handle, dir string) error {
 
 // downloads the list of all AUR packages if ours is too old
 func updateAurList(url, dir string, timeout time.Duration) error {
-	info, errOld := os.Stat(path.Join(dir, aurList))
+	file := path.Join(dir, aurList)
+	info, errOld := os.Stat(file)
 	if errOld == nil && time.Since(info.ModTime()) < aurListMaxAge {
 		return nil
 	}
@@ -106,9 +107,12 @@ func updateAurList(url, dir string, timeout time.Duration) error {
 	if err == nil {
 		err = writePackageList(dir, aurList, lines)
 	}
-	// an old list is better than none
 	if err != nil && errOld != nil {
 		return errors.New("AUR package list: " + err.Error())
+	}
+	// an old list is better than none. Try again tomorrow, not with every search
+	if err != nil {
+		return os.Chtimes(file, time.Now(), time.Now())
 	}
 	return nil
 }

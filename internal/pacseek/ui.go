@@ -70,6 +70,7 @@ type UI struct {
 	shownPackages   []Package
 	searchCount     int
 	shownSearch     int
+	shownCacheKey   string
 	sortAscending   bool
 	isArm           bool
 	flags           args.Flags
