@@ -97,3 +97,34 @@ func TestAiKeys(t *testing.T) {
 	assert.Nil(t, os.WriteFile(file, []byte("{"), 0600))
 	assert.NotNil(t, SaveAiKey(AiGemini, "g-key"))
 }
+
+func TestSaveAi(t *testing.T) {
+	dir := createConfigDir(t)
+	file := path.Join(dir, "config.json")
+	read := func() string {
+		b, err := os.ReadFile(file)
+		assert.Nil(t, err)
+		return string(b)
+	}
+
+	// no config file yet
+	s := Defaults()
+	s.AiProvider, s.AiModel = AiClaudeCli, "haiku"
+	assert.Nil(t, s.SaveAi())
+	saved, err := Load()
+	assert.Nil(t, err)
+	assert.Equal(t, AiClaudeCli, saved.AiProvider)
+
+	// only the AI settings are changed
+	assert.Nil(t, os.WriteFile(file, []byte(`{"MaxResults": 7, "ColorScheme": "Blue"}`), 0644))
+	s.MaxResults, s.ColorScheme = 99, "Red"
+	assert.Nil(t, s.SaveAi())
+	assert.Contains(t, read(), `"MaxResults": 7`)
+	assert.Contains(t, read(), `"ColorScheme": "Blue"`)
+	assert.Contains(t, read(), `"AiModel": "haiku"`)
+
+	// a damaged file is not overwritten
+	assert.Nil(t, os.WriteFile(file, []byte("{"), 0644))
+	assert.NotNil(t, s.SaveAi())
+	assert.Equal(t, "{", read())
+}

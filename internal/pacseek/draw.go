@@ -29,7 +29,6 @@ func (ps *UI) drawSettingsFields(disableAur, disableCache, separateAurCommands, 
 	cIndex := util.IndexOf(config.ColorSchemes(), ps.conf.ColorScheme)
 	bIndex := util.IndexOf(config.BorderStyles(), ps.conf.BorderStyle)
 	gIndex := util.IndexOf(config.GlyphStyles(), ps.conf.GlyphStyle)
-	aIndex := util.IndexOf(config.AiProviders(), ps.conf.AiProvider)
 
 	// handle text/drop-down field changes
 	sc := func(txt string) {
@@ -110,17 +109,11 @@ func (ps *UI) drawSettingsFields(disableAur, disableCache, separateAurCommands, 
 		}).
 		AddCheckbox("Enable Auto-suggest: ", ps.conf.EnableAutoSuggest, func(checked bool) {
 			ps.settingsChanged = true
-		}).
-		AddDropDown("AI provider: ", config.AiProviders(), aIndex, func(text string, index int) {
-			if text != ps.conf.AiProvider {
-				ps.settingsChanged = true
-			}
-		}).
-		AddInputField("AI command: ", ps.conf.AiCommand, 40, nil, sc).
-		AddInputField("Claude API model: ", ps.conf.AiModel, 40, nil, sc).
-		AddCheckbox("Compute \"Required by\": ", ps.conf.ComputeRequiredBy, func(checked bool) {
-			ps.settingsChanged = true
-		}).
+		})
+	ps.addAiSettingsField()
+	ps.formSettings.AddCheckbox("Compute \"Required by\": ", ps.conf.ComputeRequiredBy, func(checked bool) {
+		ps.settingsChanged = true
+	}).
 		AddInputField("Pacman DB path: ", ps.conf.PacmanDbPath, 40, nil, sc).
 		AddInputField("Pacman config path: ", ps.conf.PacmanConfigPath, 40, nil, sc).
 		AddCheckbox("Separate AUR commands: ", separateAurCommands, func(checked bool) {

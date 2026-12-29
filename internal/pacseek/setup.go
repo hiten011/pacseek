@@ -225,6 +225,15 @@ func (ps *UI) setupKeyBindings() {
 
 	// app / global
 	ps.app.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		// the AI setup covers the screen, our shortcuts are not for it
+		if ps.aiSetup != nil {
+			if event.Key() == tcell.KeyCtrlQ {
+				ps.closeAiSetup()
+				return nil
+			}
+			return event
+		}
+
 		settingsVisible := ps.flexRight.GetItem(0) == ps.formSettings
 		pkgbuildVisible := ps.flexRight.GetItem(0) == ps.textPkgbuild
 
@@ -344,7 +353,9 @@ func (ps *UI) setupKeyBindings() {
 
 		// CTRL+T - Toggle AI search
 		if event.Key() == tcell.KeyCtrlT {
-			ps.toggleAiSearch()
+			if ps.aiSearch || ps.aiReady(ps.toggleAiSearch) {
+				ps.toggleAiSearch()
+			}
 			return nil
 		}
 
@@ -593,10 +604,6 @@ func (ps *UI) saveSettings(defaults bool) {
 					ps.displayMessage("Can't convert package column width value to int", true)
 					return
 				}
-			case "AI command: ":
-				ps.conf.AiCommand = txt
-			case "Claude API model: ":
-				ps.conf.AiModel = txt
 			}
 		} else if dd, ok := item.(*tview.DropDown); ok {
 			_, opt := dd.GetCurrentOption()
@@ -611,8 +618,6 @@ func (ps *UI) saveSettings(defaults bool) {
 				ps.conf.BorderStyle = opt
 			case "Glyph style: ":
 				ps.conf.GlyphStyle = opt
-			case "AI provider: ":
-				ps.conf.AiProvider = opt
 			}
 		} else if cb, ok := item.(*tview.Checkbox); ok {
 			switch cb.GetLabel() {

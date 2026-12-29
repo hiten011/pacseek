@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -42,12 +45,7 @@ func askAi(conf *config.Settings, shell, dir string, installed []string, text st
 	}
 	input := "Installed packages:\n" + strings.Join(installed, " ") + "\n\nRequest:\n" + text
 
-	var answer string
-	if conf.AiProvider == "Claude API" {
-		answer, err = askClaude(UrlClaudeApi, os.Getenv("ANTHROPIC_API_KEY"), conf.AiModel, dir, prompt, input, aiTimeout)
-	} else {
-		answer, err = runAiCommand(shell, conf.AiCommand, dir, prompt+"\n\n"+input, aiTimeout)
-	}
+	answer, err := sendAi(conf, aiKey(conf.AiProvider), shell, dir, prompt, input, aiTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -55,13 +53,98 @@ func askAi(conf *config.Settings, shell, dir string, installed []string, text st
 	return parseAiAnswer(answer), nil
 }
 
-// runs a command that reads our request from stdin and prints the answer
+// the environment variable that is used when no API key has been saved
+var aiKeyVariables = map[string]string{
+	config.AiClaudeApi: "ANTHROPIC_API_KEY",
+	config.AiGemini:    "GEMINI_API_KEY",
+}
+
+func aiKey(provider string) string {
+	if key := config.LoadAiKey(provider); key != "" {
+		return key
+	}
+	return aiKeyFromEnv(provider)
+}
+
+func aiKeyFromEnv(provider string) string {
+	return os.Getenv(aiKeyVariables[provider])
+}
+
+// sends a request to the configured AI and returns the answer
+func sendAi(conf *config.Settings, key, shell, dir, system, text string, timeout time.Duration) (string, error) {
+	provider := conf.AiProvider
+	input := strings.TrimPrefix(system+"\n\n"+text, "\n\n")
+
+	switch provider {
+	case config.AiCommandProvider:
+		if conf.AiCommand == "" {
+			return "", errors.New("AI command: no command set")
+		}
+		return runAiCommand(shell, conf.AiCommand, dir, input, timeout)
+	case config.AiClaudeCli, config.AiAgy:
+		argv, stdin := aiCliArgs(conf, input)
+		return runAiProgram(provider, argv, dir, stdin, timeout)
+	case config.AiClaudeApi, config.AiGemini, config.AiOwnApi:
+		// checked below
+	default:
+		return "", errors.New("AI search is not set up")
+	}
+
+	if variable := aiKeyVariables[provider]; variable != "" && key == "" {
+		return "", errors.New(provider + ": no API key, set one in the AI setup or in " + variable)
+	}
+	if conf.AiModel == "" {
+		return "", errors.New(provider + ": no model set")
+	}
+	switch provider {
+	case config.AiClaudeApi:
+		return askClaude(UrlClaudeApi, key, conf.AiModel, dir, system, text, timeout)
+	case config.AiGemini:
+		return askOpenAi(provider, UrlGeminiApi, key, conf.AiModel, dir, system, text, timeout)
+	}
+
+	u, err := url.Parse(conf.AiUrl)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", errors.New(provider + ": the URL has to start with http:// or https://")
+	}
+	local := u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()
+	if u.Scheme == "http" && key != "" && !local {
+		return "", errors.New(provider + ": not sending the API key over plain http, use https")
+	}
+	return askOpenAi(provider, conf.AiUrl, key, conf.AiModel, dir, system, text, timeout)
+}
+
+// returns the command of a CLI provider and what it gets on stdin
+func aiCliArgs(conf *config.Settings, input string) ([]string, string) {
+	model := []string{}
+	if conf.AiModel != "" {
+		model = []string{"--model", conf.AiModel}
+	}
+
+	if conf.AiProvider == config.AiAgy {
+		// agy has no read-only mode. "accept-edits" at least overrides "auto", which runs shell commands without asking
+		// shortcut: agy only takes the prompt as an argument, which is limited to 128 KiB. Use its stream-json input if that gets too small
+		argv := append([]string{"agy", "--mode", "accept-edits"}, model...)
+		return append(argv, "-p", input), ""
+	}
+
+	// no web access and it can only read the folder with the package lists
+	argv := append([]string{"claude", "-p"}, model...)
+	return append(argv, "--safe-mode", "--restricted", "--tools", "Grep", "--allowedTools", "Grep", "--no-session-persistence"), input
+}
+
+// runs a command of the user that reads our request from stdin and prints the answer
 func runAiCommand(shell, command, dir, input string, timeout time.Duration) (string, error) {
+	return runAiProgram("AI command", []string{shell, "-c", command}, dir, input, timeout)
+}
+
+// runs a program and returns what it prints. "name" is used in error messages
+func runAiProgram(name string, argv []string, dir, input string, timeout time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, shell, "-c", command)
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(input)
 	cmd.Stdout = &stdout
@@ -71,14 +154,19 @@ func runAiCommand(shell, command, dir, input string, timeout time.Duration) (str
 
 	err := cmd.Run()
 	if ctx.Err() != nil {
-		return "", errors.New("AI command: no answer within " + timeout.String())
+		return "", errors.New(name + ": no answer within " + timeout.String())
 	}
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
-		for _, out := range []string{stderr.String(), stdout.String(), err.Error()} {
-			if out = strings.TrimSpace(out); out != "" {
-				return "", errors.New("AI command: " + out)
-			}
+		// some tools give the reason on stdout and only warnings on stderr
+		out := strings.TrimSpace(strings.TrimSpace(stderr.String()) + "\n" + strings.TrimSpace(stdout.String()))
+		if out == "" {
+			out = err.Error()
 		}
+		return "", errors.New(name + ": " + out)
+	}
+	// some tools report problems like a missing permission without failing
+	if out := strings.TrimSpace(stderr.String()); out != "" && strings.TrimSpace(stdout.String()) == "" {
+		return "", errors.New(name + ": " + out)
 	}
 
 	return stdout.String(), nil
@@ -96,7 +184,7 @@ type claudeResponse struct {
 // asks the Claude API and returns the answer. The API can't read our package lists, so we search them on its behalf
 func askClaude(apiUrl, apiKey, model, dir, prompt, text string, timeout time.Duration) (string, error) {
 	if apiKey == "" {
-		return "", errors.New("Claude API: environment variable ANTHROPIC_API_KEY is not set")
+		return "", errors.New("Claude API: no API key, set one in the AI setup or in ANTHROPIC_API_KEY")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -110,16 +198,9 @@ func askClaude(apiUrl, apiKey, model, dir, prompt, text string, timeout time.Dur
 			"messages":      messages,
 			"cache_control": map[string]string{"type": "ephemeral"},
 			"tools": []map[string]any{{
-				"name":        "Grep",
-				"description": "Searches a package list with a regular expression (RE2), ignoring case. Returns up to 50 matching lines.",
-				"input_schema": map[string]any{
-					"type": "object",
-					"properties": map[string]any{
-						"pattern": map[string]any{"type": "string"},
-						"file":    map[string]any{"type": "string", "enum": []string{officialList, aurList}},
-					},
-					"required": []string{"pattern", "file"},
-				},
+				"name":         "Grep",
+				"description":  grepDescription,
+				"input_schema": grepSchema(),
 			}},
 		})
 		if err != nil {
@@ -165,6 +246,139 @@ func askClaude(apiUrl, apiKey, model, dir, prompt, text string, timeout time.Dur
 
 	return "", errors.New("Claude API: too many searches without an answer")
 }
+
+const grepDescription = "Searches a package list with a regular expression (RE2), ignoring case. Returns up to 50 matching lines."
+
+// parameters of our search tool
+func grepSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"pattern": map[string]any{"type": "string"},
+			"file":    map[string]any{"type": "string", "enum": []string{officialList, aurList}},
+		},
+		"required": []string{"pattern", "file"},
+	}
+}
+
+// asks an API with the format of OpenAI (Gemini, Ollama, OpenRouter, ...) and returns the answer
+func askOpenAi(name, apiUrl, apiKey, model, dir, prompt, text string, timeout time.Duration) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	apiUrl = strings.TrimSuffix(strings.TrimRight(apiUrl, "/"), "/chat/completions") + "/chat/completions"
+
+	messages := []any{}
+	if prompt != "" {
+		messages = append(messages, map[string]any{"role": "system", "content": prompt})
+	}
+	messages = append(messages, map[string]any{"role": "user", "content": text})
+
+	for i := 0; i < aiMaxTurns; i++ {
+		message, err := callOpenAi(ctx, apiUrl, apiKey, map[string]any{
+			"model":    model,
+			"messages": messages,
+			"tools": []map[string]any{{
+				"type":     "function",
+				"function": map[string]any{"name": "Grep", "description": grepDescription, "parameters": grepSchema()},
+			}},
+		})
+		if err != nil {
+			return "", errors.New(name + ": " + err.Error())
+		}
+
+		var m struct {
+			Content   string `json:"content"`
+			ToolCalls []struct {
+				ID       string `json:"id"`
+				Function struct {
+					Arguments string `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+		}
+		if err = json.Unmarshal(message, &m); err != nil {
+			return "", errors.New(name + ": " + err.Error())
+		}
+		if len(m.ToolCalls) == 0 {
+			return m.Content, nil
+		}
+
+		// sent back as it is, it may contain fields that the API wants to see again
+		messages = append(messages, message)
+		for _, call := range m.ToolCalls {
+			var input struct {
+				Pattern string `json:"pattern"`
+				File    string `json:"file"`
+			}
+			result := ""
+			err = json.Unmarshal([]byte(call.Function.Arguments), &input)
+			if err == nil {
+				result, err = searchPackageList(dir, input.File, input.Pattern)
+			}
+			if err != nil {
+				result = "Error: " + err.Error()
+			}
+			messages = append(messages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": result})
+		}
+	}
+
+	return "", errors.New(name + ": too many searches without an answer")
+}
+
+// sends a request to an OpenAI compatible API and returns the message of the AI
+func callOpenAi(ctx context.Context, apiUrl, apiKey string, body map[string]any) (json.RawMessage, error) {
+	data, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "POST", apiUrl, bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "pacseek/"+version)
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+
+	r, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Body.Close()
+
+	b, err := io.ReadAll(io.LimitReader(r.Body, 10<<20))
+	if err != nil {
+		return nil, err
+	}
+	if r.StatusCode != http.StatusOK {
+		// APIs don't agree on how to report errors
+		if match := apiErrorRegex.FindSubmatch(b); match != nil {
+			var message string
+			if json.Unmarshal(match[1], &message) == nil {
+				return nil, errors.New(message)
+			}
+		}
+		return nil, errors.New(r.Status)
+	}
+
+	var a struct {
+		Choices []struct {
+			Message json.RawMessage `json:"message"`
+		} `json:"choices"`
+	}
+	if err = json.Unmarshal(b, &a); err != nil {
+		return nil, err
+	}
+	if len(a.Choices) == 0 {
+		return nil, errors.New("no answer")
+	}
+	return a.Choices[0].Message, nil
+}
+
+// the text of "message": "..." or "error": "..."
+var apiErrorRegex = regexp.MustCompile(`"(?:message|error)"\s*:\s*("(?:[^"\\]|\\.)*")`)
 
 // sends a request to the Claude API
 func callClaude(ctx context.Context, apiUrl, apiKey string, body map[string]any) (*claudeResponse, error) {

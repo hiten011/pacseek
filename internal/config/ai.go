@@ -75,3 +75,30 @@ func SaveAiKey(provider, key string) error {
 	}
 	return os.WriteFile(file, b, 0600)
 }
+
+// SaveAi saves the AI settings and leaves the rest of the config file as it is
+func (s *Settings) SaveAi() error {
+	confPath, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	b, err := os.ReadFile(path.Join(confPath, "pacseek", "config.json"))
+	if os.IsNotExist(err) {
+		return s.Save()
+	}
+	if err != nil {
+		return err
+	}
+
+	values := map[string]any{}
+	if err = json.Unmarshal(b, &values); err != nil {
+		return err
+	}
+	values["AiProvider"], values["AiModel"], values["AiUrl"], values["AiCommand"] = s.AiProvider, s.AiModel, s.AiUrl, s.AiCommand
+
+	b, err = json.MarshalIndent(values, "", "	")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path.Join(confPath, "pacseek", "config.json"), b, 0644)
+}

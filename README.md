@@ -27,7 +27,7 @@ There are some [examples for configuring other helpers](https://github.com/moson
   * by: name / name & description
   * method: contains / starts-with
 * AI search: describe what you want to do and get a list of packages⁵
-  * by running an AI command-line tool or with the Claude API
+  * with the Antigravity or Claude CLI, the Gemini or Claude API, your own API or command
   * Customizable prompt
 * Auto-suggest (disabled by default)
 * Customizable commands for
@@ -63,7 +63,7 @@ There are some [examples for configuring other helpers](https://github.com/moson
 ² (only applicable to AUR packages)  
 ³ (by default `curl` & `less` are used. Can be changed in the settings)  
 ⁴ (requires `fakeroot` to be installed)  
-⁵ (by default [Claude Code](https://code.claude.com/docs) is used. Can be changed in the settings)
+⁵ (needs to be set up first, see [Configuration](#configuration))
 <br/>
 <br/>
 
@@ -115,17 +115,26 @@ To quit pacseek, you can use <kbd>CTRL</kbd>+<kbd>Q</kbd>, <kbd>CTRL</kbd>+<kbd>
 You change all configuration options from the settings screen (<kbd>CTRL</kbd>+<kbd>S</kbd>).  
 The configuration file (json format) can be found at `~/.config/pacseek/config.json`
 
-For the AI search, set `AI provider` to:
+No AI is preset. The first time you use the AI search, pacseek asks whether to set one up.
+You can change it later with `AI search model` in the settings. Pick one of these, try it with `Test` and `Save` it:
 
-* `AI command`: runs the command from `AI command`. It gets the request on stdin and has to print one `package-name | reason` per line.
-  By default, Claude Code is used with the Sonnet model. For a cheaper but less reliable one, replace `sonnet` with `haiku`.
-* `Claude API`: needs an API key in the environment variable `ANTHROPIC_API_KEY`. API calls are billed to your account.
+| Option | What it needs |
+|---|---|
+| Antigravity CLI | `agy` installed and signed in (`agy login`) |
+| Gemini API | a Gemini API key, or the environment variable `GEMINI_API_KEY` |
+| Claude API | an Anthropic API key, or `ANTHROPIC_API_KEY`. API calls are billed to your account |
+| Claude CLI | `claude` installed and signed in |
+| Own API | the URL of an OpenAI compatible API (Ollama, OpenRouter, ...), a model and maybe a key |
+| Own command | a command that gets the request on stdin and prints one `package-name \| reason` per line |
+
+Keys you enter are stored in `~/.config/pacseek/ai-keys.json`, readable only by you.
 
 Your description and the names of the packages you have installed (without dependencies) are sent to the AI.
 
 The AI looks for packages in two lists in `~/.cache/pacseek`: one with the packages of your pacman databases and one with all AUR packages.
 The AUR list (about 15 MB) is downloaded with the first AI search and updated once a day.
-With the default settings, the AI can't access the internet or other files. If you use another command, run it with a read-only access to this directory: it is started there.
+The APIs and the Claude CLI can only search these lists. The Antigravity CLI has no read-only mode: pacseek starts it with `--mode accept-edits`, and your `agy` permission settings decide what else it may do.
+If you use your own command, run it with a read-only access to this directory: it is started there.
 
 To change the prompt, copy [ai_prompt.md](internal/config/ai_prompt.md) to `~/.config/pacseek/ai-prompt.md` and edit it.
 <br/>
