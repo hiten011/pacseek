@@ -24,7 +24,7 @@ var aiOptions = []aiOption{
 	{provider: config.AiGemini, title: "Gemini API (Antigravity models)", about: "Needs a Gemini API key", key: true, model: true, defaultModel: "gemini-3.8-flash"},
 	{provider: config.AiClaudeApi, title: "Claude API", about: "Needs an Anthropic API key, billed to your account", key: true, model: true, defaultModel: "claude-sonnet-5-6"},
 	{provider: config.AiClaudeCli, title: "Claude CLI", about: `Sign in with "claude" first`, model: true, defaultModel: "sonnet"},
-	{provider: config.AiOwnApi, title: "Own API (OpenAI compatible)", about: "Ollama, OpenRouter, ...: URL, key and model", url: true, key: true, model: true},
+	{provider: config.AiOwnApi, title: "Own API (OpenAI compatible)", about: "Ollama, OpenRouter, ...: the model has to support tools", url: true, key: true, model: true},
 	{provider: config.AiCommandProvider, title: "Own command", about: "Reads the request, prints one \"package | reason\" per line", command: true},
 }
 
@@ -136,8 +136,30 @@ func (ps *UI) showAiForm(option aiOption, done func()) {
 
 	result := tview.NewTextView().SetDynamicColors(true).SetWordWrap(true)
 	result.SetBackgroundColor(colors.DefaultBackground)
+	// a click would move the focus there and the keys would stop working
+	result.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
+		if action == tview.MouseLeftDown && result.InRect(event.Position()) {
+			return action, nil
+		}
+		return action, event
+	})
 	if variable := aiKeyVariables[option.provider]; variable != "" {
 		result.SetText("Without a key, " + variable + " is used.")
+	}
+
+	// a saved key belongs to its URL, don't send it to another one
+	if option.url && option.key {
+		savedKey := config.LoadAiKey(option.provider)
+		apiUrl := form.GetFormItemByLabel("API URL: ").(*tview.InputField)
+		key := form.GetFormItemByLabel("API key: ").(*tview.InputField)
+		apiUrl.SetChangedFunc(func(text string) {
+			same := strings.TrimSpace(text) == ps.conf.AiUrl
+			if same && key.GetText() == "" {
+				key.SetText(savedKey)
+			} else if !same && key.GetText() == savedKey {
+				key.SetText("")
+			}
+		})
 	}
 
 	// returns the fields of the form. Fields which are not shown keep their value
@@ -237,10 +259,10 @@ func (ps *UI) saveAi(conf config.Settings, key string, hasKey bool) error {
 			return err
 		}
 	}
-	ps.conf.AiProvider, ps.conf.AiModel, ps.conf.AiUrl, ps.conf.AiCommand = conf.AiProvider, conf.AiModel, conf.AiUrl, conf.AiCommand
-	if err := ps.conf.SaveAi(); err != nil {
+	if err := conf.SaveAi(); err != nil {
 		return err
 	}
+	ps.conf.AiProvider, ps.conf.AiModel, ps.conf.AiUrl, ps.conf.AiCommand = conf.AiProvider, conf.AiModel, conf.AiUrl, conf.AiCommand
 	// results of the previous AI
 	ps.cacheSearch.Flush()
 	if field, ok := ps.formSettings.GetFormItemByLabel(aiSettingsLabel).(*tview.InputField); ok {

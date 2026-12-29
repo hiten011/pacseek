@@ -520,6 +520,33 @@ Base URL for
 .IR "Own API" ,
 an OpenAI compatible API.
 
+.SS AI prompt
+
+.PP
+The instructions for the AI can be replaced by creating the file
+.IR ~/.config/pacseek/ai\-prompt.md .
+
+.SS AI package lists
+
+.PP
+The AI looks for packages in two files in
+.IR ~/.cache/pacseek :
+.I official_packages.txt
+is created from the pacman databases,
+.I aur_packages.txt
+from a list of all AUR packages (about 15 MB), which is downloaded once a day.
+
+.SS Glyph customization
+
+.PP
+These settings are used after setting the
+.B GlyphStyle
+option to
+.IR Custom .
+This will generate a file at
+.I ~/.config/pacseek/glyphs.json
+which should be edited with the following options
+
 .TP
 .B Glyph options
 

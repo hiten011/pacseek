@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -81,9 +82,18 @@ func sendAi(conf *config.Settings, key, shell, dir, system, text string, timeout
 			return "", errors.New("AI command: no command set")
 		}
 		return runAiCommand(shell, conf.AiCommand, dir, input, timeout)
-	case config.AiClaudeCli, config.AiAgy:
+	case config.AiClaudeCli:
 		argv, stdin := aiCliArgs(conf, input)
 		return runAiProgram(provider, argv, dir, stdin, timeout)
+	case config.AiAgy:
+		// agy has no read-only mode and may change files in its folder, so it gets copies which we throw away
+		copies, err := copyPackageLists(dir)
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(copies)
+		argv, stdin := aiCliArgs(conf, input)
+		return runAiProgram(provider, argv, copies, stdin, timeout)
 	case config.AiClaudeApi, config.AiGemini, config.AiOwnApi:
 		// checked below
 	default:
@@ -122,8 +132,9 @@ func aiCliArgs(conf *config.Settings, input string) ([]string, string) {
 	}
 
 	if conf.AiProvider == config.AiAgy {
-		// agy has no read-only mode. "accept-edits" at least overrides "auto", which runs shell commands without asking
-		// shortcut: agy only takes the prompt as an argument, which is limited to 128 KiB. Use its stream-json input if that gets too small
+		// "accept-edits" overrides "auto", which runs shell commands without asking
+		// shortcut: agy takes the prompt as an argument, other local users can see it in the process list and it is limited
+		// to 128 KiB. Use its stream-json input once that can be tried with agy
 		argv := append([]string{"agy", "--mode", "accept-edits"}, model...)
 		return append(argv, "-p", input), ""
 	}
@@ -131,6 +142,28 @@ func aiCliArgs(conf *config.Settings, input string) ([]string, string) {
 	// no web access and it can only read the folder with the package lists
 	argv := append([]string{"claude", "-p"}, model...)
 	return append(argv, "--safe-mode", "--restricted", "--tools", "Grep", "--allowedTools", "Grep", "--no-session-persistence"), input
+}
+
+// copies the package lists into a new temporary folder
+func copyPackageLists(dir string) (string, error) {
+	copies, err := os.MkdirTemp("", "pacseek-ai-*")
+	if err != nil {
+		return "", err
+	}
+	for _, file := range []string{officialList, aurList} {
+		b, err := os.ReadFile(path.Join(dir, file))
+		if errors.Is(err, os.ErrNotExist) { // no AUR list when the AUR is disabled, none for a test
+			continue
+		}
+		if err == nil {
+			err = os.WriteFile(path.Join(copies, file), b, 0600)
+		}
+		if err != nil {
+			os.RemoveAll(copies)
+			return "", err
+		}
+	}
+	return copies, nil
 }
 
 // runs a command of the user that reads our request from stdin and prints the answer

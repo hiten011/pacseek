@@ -222,16 +222,18 @@ func (s *Settings) applyUpgradeFixes() {
 		fixApplied = true
 	}
 
-	if s.AiProvider == "" && s.AiCommand != "" {
-		s.AiProvider = AiCommandProvider
+	// AI search: the commands that used to be preset were never chosen by the user, we ask again
+	if s.AiCommand == "claude -p --model sonnet --safe-mode --restricted --tools Grep --allowedTools Grep --no-session-persistence" ||
+		s.AiCommand == "claude -p --safe-mode --tools \"\" --no-session-persistence" {
+		if s.AiProvider == "" || s.AiProvider == AiCommandProvider {
+			s.AiProvider, s.AiModel = "", ""
+		}
+		s.AiCommand = ""
 		fixApplied = true
 	}
-
-	// AI search: the commands that used to be preset are now the Claude CLI
-	if s.AiProvider == AiCommandProvider &&
-		(s.AiCommand == "claude -p --model sonnet --safe-mode --restricted --tools Grep --allowedTools Grep --no-session-persistence" ||
-			s.AiCommand == "claude -p --safe-mode --tools \"\" --no-session-persistence") {
-		s.AiProvider, s.AiModel, s.AiCommand = AiClaudeCli, "sonnet", ""
+	// the command was preset before there was a provider setting
+	if s.AiProvider == "" && s.AiCommand != "" {
+		s.AiProvider = AiCommandProvider
 		fixApplied = true
 	}
 

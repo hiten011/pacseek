@@ -154,16 +154,14 @@ func (ps *UI) Start() error {
 	// SetRoot moves the focus to the root, so it has to come before showSettings
 	ps.app.SetRoot(ps.flexRoot, true).EnableMouse(true)
 
-	// an AI search from the command line has to wait for the setup
+	// an AI search from the command line has to wait for the setup, until then it is a normal search
 	setUpAi := ps.flags.AiSearch && ps.conf.AiProvider == ""
 
 	if ps.flags.ShowSettings {
 		ps.showSettings()
 	} else if ps.flags.SearchTerm != "" {
-		if !setUpAi {
-			ps.inputSearch.SetText(ps.flags.SearchTerm)
-			ps.search(ps.flags.SearchTerm)
-		}
+		ps.inputSearch.SetText(ps.flags.SearchTerm)
+		ps.search(ps.flags.SearchTerm)
 	} else {
 		if ps.flags.ShowInstalled {
 			ps.displayInstalled(ps.flags.ShowUpdates)

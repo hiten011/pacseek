@@ -275,6 +275,26 @@ func TestRunAiProgramWithoutAnswer(t *testing.T) {
 	assert.ErrorContains(t, err, "Claude CLI: ")
 }
 
+func TestSendAiAgyWorksOnACopy(t *testing.T) {
+	// an "agy" that lists its folder and damages what it finds
+	bin, dir := t.TempDir(), t.TempDir()
+	script := "#!/bin/sh\nls; pwd; echo broken > official_packages.txt; touch new-file\n"
+	assert.Nil(t, os.WriteFile(path.Join(bin, "agy"), []byte(script), 0755))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	assert.Nil(t, os.WriteFile(path.Join(dir, officialList), []byte("vlc"), 0644))
+	assert.Nil(t, os.WriteFile(path.Join(dir, aurList), []byte("aur-tool"), 0644))
+
+	out, err := sendAi(&config.Settings{AiProvider: config.AiAgy}, "", "/bin/sh", dir, "system", "text", 5*time.Second)
+	assert.Nil(t, err)
+	lines := strings.Fields(out)
+	assert.Equal(t, []string{aurList, officialList}, lines[:2])
+	assert.NotEqual(t, dir, lines[2])
+	assert.NoDirExists(t, lines[2])
+	b, _ := os.ReadFile(path.Join(dir, officialList))
+	assert.Equal(t, "vlc", string(b))
+	assert.NoFileExists(t, path.Join(dir, "new-file"))
+}
+
 func TestAskOpenAi(t *testing.T) {
 	dir := t.TempDir()
 	assert.Nil(t, os.WriteFile(path.Join(dir, officialList), []byte("vlc | Plays videos | extra\n"), 0644))

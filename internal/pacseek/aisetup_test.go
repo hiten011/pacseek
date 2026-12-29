@@ -9,6 +9,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/moson-mo/pacseek/internal/args"
 	"github.com/moson-mo/pacseek/internal/config"
+	"github.com/moson-mo/pacseek/internal/util"
 	"github.com/rivo/tview"
 )
 
@@ -211,4 +212,63 @@ func (suite *pacseekTestSuite) TestAiSetupKeepsFocusWhenResultsArrive() {
 
 	suite.Eventually(func() bool { return len(ps.listedPackages()) > 0 }, 5*time.Second, 20*time.Millisecond)
 	ps.app.QueueUpdate(func() { suite.True(ps.inAiList()) })
+}
+
+func (suite *pacseekTestSuite) TestAiSetupClickBelowButtons() {
+	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
+	ps, screen := suite.startUI(config.Defaults(), args.Flags{})
+	press(screen, tcell.KeyCtrlT, tcell.KeyEnter)
+	suite.pickProvider(ps, screen, config.AiClaudeCli)
+
+	screen.InjectMouse(10, 30, tcell.Button1, tcell.ModNone)
+	screen.InjectMouse(10, 30, tcell.ButtonNone, tcell.ModNone)
+	time.Sleep(200 * time.Millisecond)
+	press(screen, tcell.KeyEscape)
+	suite.waitFor(ps, "back in the list", ps.inAiList)
+}
+
+func (suite *pacseekTestSuite) TestAiSetupKeyStaysWithItsUrl() {
+	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
+	suite.Require().Nil(config.SaveAiKey(config.AiOwnApi, "first-key"))
+	conf := config.Defaults()
+	conf.AiProvider, conf.AiUrl, conf.AiModel = config.AiOwnApi, "https://first.example/v1", "m"
+	ps, _ := suite.startUI(conf, args.Flags{})
+	ps.app.QueueUpdateDraw(func() { ps.showAiSetup(nil) })
+	ps.app.QueueUpdateDraw(func() { ps.showAiForm(aiOptions[4], nil) })
+	key := func() (text string) {
+		ps.app.QueueUpdate(func() { text = ps.aiSetupForm.GetFormItemByLabel("API key: ").(*tview.InputField).GetText() })
+		return
+	}
+
+	suite.Equal("first-key", key())
+	setField(ps, "API URL: ", "https://second.example/v1")
+	suite.Equal("", key())
+	setField(ps, "API URL: ", "https://first.example/v1")
+	suite.Equal("first-key", key())
+}
+
+func (suite *pacseekTestSuite) TestAiSetupFailedSave() {
+	dir := suite.T().TempDir()
+	suite.T().Setenv("XDG_CONFIG_HOME", dir)
+	suite.Require().Nil(os.MkdirAll(path.Join(dir, "pacseek"), 0755))
+	suite.Require().Nil(os.WriteFile(path.Join(dir, "pacseek", "config.json"), []byte("{"), 0644))
+	ps, screen := suite.startUI(config.Defaults(), args.Flags{})
+	press(screen, tcell.KeyCtrlT, tcell.KeyEnter)
+	suite.pickProvider(ps, screen, config.AiClaudeCli)
+
+	pressButton(ps, screen, "Save")
+	suite.waitFor(ps, "error", func() bool { return strings.Contains(ps.aiResult(), "Error") })
+	ps.app.QueueUpdate(func() { suite.Equal("", ps.conf.AiProvider) })
+}
+
+func (suite *pacseekTestSuite) TestAiFlagDeclined() {
+	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
+	conf := config.Defaults()
+	conf.DisableAur = true
+	ps, screen := suite.startUI(conf, args.Flags{SearchTerm: "glibc", AiSearch: true})
+	suite.waitFor(ps, "question", func() bool { return ps.aiSetup != nil })
+	press(screen, tcell.KeyTab, tcell.KeyEnter) // No
+
+	// a normal search instead
+	suite.Eventually(func() bool { return util.SliceContains(ps.listedPackages(), "glibc") }, 5*time.Second, 20*time.Millisecond)
 }

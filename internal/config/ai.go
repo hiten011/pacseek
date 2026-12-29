@@ -17,11 +17,6 @@ const (
 	AiCommandProvider = "AI command"
 )
 
-// AiProviders returns the available providers for the AI search
-func AiProviders() []string {
-	return []string{AiAgy, AiGemini, AiClaudeApi, AiClaudeCli, AiOwnApi, AiCommandProvider}
-}
-
 // API keys are not stored in config.json, other users can read that file
 func aiKeys() (string, map[string]string, error) {
 	confPath, err := os.UserConfigDir()

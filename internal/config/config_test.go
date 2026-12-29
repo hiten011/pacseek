@@ -63,15 +63,17 @@ func TestLoadAddsAiSettings(t *testing.T) {
 	assert.Equal(t, AiCommandProvider, s.AiProvider)
 	assert.Equal(t, "gemini -p ''", s.AiCommand)
 
-	// the commands that used to be preset are now the Claude CLI
+	// the commands that used to be preset were never chosen by the user, we ask again
 	for _, command := range []string{
 		`claude -p --model sonnet --safe-mode --restricted --tools Grep --allowedTools Grep --no-session-persistence`,
 		`claude -p --safe-mode --tools \"\" --no-session-persistence`,
 	} {
-		s = load(`{"AiProvider": "AI command", "AiCommand": "` + command + `"}`)
-		assert.Equal(t, AiClaudeCli, s.AiProvider, command)
-		assert.Equal(t, "sonnet", s.AiModel)
-		assert.Equal(t, "", s.AiCommand)
+		for _, provider := range []string{`"AiProvider": "AI command", `, ``} {
+			s = load(`{` + provider + `"AiModel": "claude-sonnet-5-6", "AiCommand": "` + command + `"}`)
+			assert.Equal(t, "", s.AiProvider, command)
+			assert.Equal(t, "", s.AiModel)
+			assert.Equal(t, "", s.AiCommand)
+		}
 	}
 }
 

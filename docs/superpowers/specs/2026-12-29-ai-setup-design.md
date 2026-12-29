@@ -17,9 +17,10 @@ The AI search started with Claude Code preset. Now nothing is preset: the user p
 - API keys typed in the menu go to `~/.config/pacseek/ai-keys.json` (mode 0600), one per provider, never to `config.json`.
   Without one, `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` are used. Own API has no environment fallback.
 - A key is not sent over plain http, except to this computer.
-- Saved settings keep working. `AI command` with the old Claude Code command becomes `Claude CLI`.
+- Saved settings keep working. The commands that used to be preset count as not set up.
+- A saved Own API key is dropped from the form when the URL changes.
 - "Agy API" is the Gemini API, through its OpenAI-compatible endpoint. Own API uses the same code.
-- Antigravity CLI has no read-only flag. It runs with `--mode accept-edits`, so shell commands stay subject to the user's agy permissions.
+- Antigravity CLI has no read-only flag. It runs with `--mode accept-edits`, so shell commands stay subject to the user's agy permissions, in a throwaway folder with copies of the lists.
 - No new dependencies.
 
 ## Approaches
