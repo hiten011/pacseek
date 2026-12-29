@@ -54,7 +54,7 @@ type Settings struct {
 // Defaults returns the default settings
 func Defaults() *Settings {
 	s := Settings{
-		AurRpcUrl:              "https://aurapi.moson.org/rpc",
+		AurRpcUrl:              "https://aur.archlinux.org/rpc",
 		AurTimeout:             5000,
 		AurSearchDelay:         500,
 		DisableAur:             false,
@@ -223,9 +223,9 @@ func (s *Settings) applyUpgradeFixes() {
 		fixApplied = true
 	}
 
-	// URL change added with 1.7.8
-	if s.AurRpcUrl == "https://server.moson.rocks/rpc" {
-		s.AurRpcUrl = "https://aurapi.moson.org/rpc"
+	// previous default URLs: changed to the official AUR after 1.8.7
+	if s.AurRpcUrl == "https://server.moson.rocks/rpc" || s.AurRpcUrl == "https://aurapi.moson.org/rpc" {
+		s.AurRpcUrl = def.AurRpcUrl
 		fixApplied = true
 	}
 
