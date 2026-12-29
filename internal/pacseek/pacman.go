@@ -255,6 +255,12 @@ func infoPacman(h *alpm.Handle, computeRequiredBy bool, pkgs ...string) SearchRe
 	}
 	dbslice := append(dbs.Slice(), local)
 
+	var syncRequired, localRequired map[string][]requirement
+	if computeRequiredBy {
+		syncRequired = getRequirements(dbs.Slice()...)
+		localRequired = getRequirements(local)
+	}
+
 	for _, pkg := range pkgs {
 		for _, db := range dbslice {
 			p := db.Pkg(pkg)
@@ -309,11 +315,11 @@ func infoPacman(h *alpm.Handle, computeRequiredBy bool, pkgs ...string) SearchRe
 			}
 
 			if computeRequiredBy {
-				optFor := p.ComputeOptionalFor()
-				for i, pkg := range optFor {
-					optFor[i] = pkg + " (opt)"
+				required := syncRequired
+				if db.Name() == "local" {
+					required = localRequired
 				}
-				i.RequiredBy = append(p.ComputeRequiredBy(), optFor...)
+				i.RequiredBy = getRequiredBy(p, required)
 			}
 			if lpkg := local.Pkg(p.Name()); lpkg != nil {
 				i.LocalVersion = lpkg.Version()
