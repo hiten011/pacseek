@@ -29,6 +29,7 @@ func (ps *UI) drawSettingsFields(disableAur, disableCache, separateAurCommands, 
 	cIndex := util.IndexOf(config.ColorSchemes(), ps.conf.ColorScheme)
 	bIndex := util.IndexOf(config.BorderStyles(), ps.conf.BorderStyle)
 	gIndex := util.IndexOf(config.GlyphStyles(), ps.conf.GlyphStyle)
+	aIndex := util.IndexOf(config.AiProviders(), ps.conf.AiProvider)
 
 	// handle text/drop-down field changes
 	sc := func(txt string) {
@@ -110,6 +111,13 @@ func (ps *UI) drawSettingsFields(disableAur, disableCache, separateAurCommands, 
 		AddCheckbox("Enable Auto-suggest: ", ps.conf.EnableAutoSuggest, func(checked bool) {
 			ps.settingsChanged = true
 		}).
+		AddDropDown("AI provider: ", config.AiProviders(), aIndex, func(text string, index int) {
+			if text != ps.conf.AiProvider {
+				ps.settingsChanged = true
+			}
+		}).
+		AddInputField("AI command: ", ps.conf.AiCommand, 40, nil, sc).
+		AddInputField("Claude API model: ", ps.conf.AiModel, 40, nil, sc).
 		AddCheckbox("Compute \"Required by\": ", ps.conf.ComputeRequiredBy, func(checked bool) {
 			ps.settingsChanged = true
 		}).
@@ -535,6 +543,13 @@ func (ps *UI) drawPackageListContent(packages []Package, pkgwidth int) {
 				Reference:   pkg.IsInstalled,
 				Transparent: true,
 			})
+		if pkg.Pick > 0 {
+			ps.tablePackages.SetCell(i+1, 3, &tview.TableCell{
+				Text:        ps.getPickText(pkg.Pick),
+				Color:       tcell.ColorWhite,
+				Transparent: true,
+			})
+		}
 	}
 	ps.tablePackages.ScrollToBeginning()
 }
@@ -678,6 +693,7 @@ func (ps *UI) sortAndRedrawPackageList(runeKey rune) {
 // composes a map with fields and values (package information) for our details box
 func (ps *UI) getDetailFields(i InfoRecord) (map[string]string, []string) {
 	order := []string{
+		"Why",
 		"Description",
 		"Version",
 		"Maintainer",
@@ -696,6 +712,14 @@ func (ps *UI) getDetailFields(i InfoRecord) (map[string]string, []string) {
 	}
 
 	fields := map[string]string{}
+	for _, pkg := range ps.shownPackages {
+		if pkg.Name == i.Name && pkg.Reason != "" {
+			fields["Why"] = tview.Escape(pkg.Reason)
+			if pkg.Pick > 0 {
+				fields["Why"] = tview.Escape(ps.getPickText(pkg.Pick) + ": " + pkg.Reason)
+			}
+		}
+	}
 	fields["Description"] = i.Description
 	fields["Version"] = i.Version
 	fields["Provides"] = strings.Join(i.Provides, ", ")
@@ -756,17 +780,19 @@ func getDependenciesJoined(i InfoRecord, installedIcon, notInstalledicon string,
 // updates the "install state" of all packages in cache and package list
 func (ps *UI) updateInstalledState() {
 	// update cached packages
-	sterm := strings.ToLower(ps.inputSearch.GetText())
-	cpkg, exp, found := ps.cacheSearch.GetWithExpiration(sterm)
+	cpkg, exp, found := ps.cacheSearch.GetWithExpiration(ps.shownCacheKey)
 	if found {
 		scpkg := cpkg.([]Package)
 		for i := 0; i < len(scpkg); i++ {
 			scpkg[i].IsInstalled = isPackageInstalled(ps.alpmHandle, scpkg[i].Name)
 		}
-		ps.cacheSearch.Set(sterm, scpkg, time.Until(exp))
+		ps.cacheSearch.Set(ps.shownCacheKey, scpkg, time.Until(exp))
 	}
 
 	// update currently shown packages
+	for i := 0; i < len(ps.shownPackages); i++ {
+		ps.shownPackages[i].IsInstalled = isPackageInstalled(ps.alpmHandle, ps.shownPackages[i].Name)
+	}
 	for i := 1; i < ps.tablePackages.GetRowCount(); i++ {
 		isInstalled := isPackageInstalled(ps.alpmHandle, ps.tablePackages.GetCell(i, 0).Text)
 		newCell := &tview.TableCell{
@@ -777,6 +803,14 @@ func (ps *UI) updateInstalledState() {
 		}
 		ps.tablePackages.SetCell(i, 2, newCell)
 	}
+}
+
+// compose text for the best packages of an AI search
+func (ps *UI) getPickText(pick int) string {
+	if strings.HasPrefix(ps.conf.GlyphStyle, "ASCII") {
+		return fmt.Sprintf("* %d", pick)
+	}
+	return fmt.Sprintf("★ %d", pick)
 }
 
 // compose text for "Installed" column in package list

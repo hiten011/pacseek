@@ -3,7 +3,6 @@ package pacseek
 import (
 	"io"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 
@@ -23,6 +22,9 @@ const (
 	UrlRepoPkgbuild = "https://gitlab.archlinux.org/archlinux/packaging/packages/%s/-/raw/main/PKGBUILD"
 
 	UrlAurMaintainer = "https://aur.archlinux.org/packages?SeB=m&K=%s"
+
+	UrlAurList   = "https://aur.archlinux.org/packages-meta-ext-v1.json.gz"
+	UrlClaudeApi = "https://api.anthropic.com/v1/messages"
 
 	version = "1.8.7"
 )
@@ -66,9 +68,13 @@ type UI struct {
 	shell           string
 	lastSearchTerm  string
 	shownPackages   []Package
+	searchCount     int
+	shownSearch     int
+	shownCacheKey   string
 	sortAscending   bool
 	isArm           bool
 	flags           args.Flags
+	aiSearch        bool
 
 	tableDetailsMore bool
 
@@ -127,6 +133,9 @@ func New(conf *config.Settings, flags args.Flags) (*UI, error) {
 	ui.applyGlyphStyle()
 	ui.setupKeyBindings()
 	ui.setupSettingsForm()
+	if flags.AiSearch {
+		ui.toggleAiSearch()
+	}
 
 	return &ui, nil
 }
@@ -140,7 +149,7 @@ func (ps *UI) Start() error {
 		ps.showSettings()
 	} else if ps.flags.SearchTerm != "" {
 		ps.inputSearch.SetText(ps.flags.SearchTerm)
-		ps.displayPackages(strings.ToLower(ps.flags.SearchTerm))
+		ps.search(ps.flags.SearchTerm)
 	} else {
 		if ps.flags.ShowInstalled {
 			ps.displayInstalled(ps.flags.ShowUpdates)

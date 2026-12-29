@@ -1,10 +1,14 @@
 package config
 
 import (
+	_ "embed"
 	"encoding/json"
 	"os"
 	"path"
 )
+
+//go:embed ai_prompt.md
+var defaultAiPrompt string
 
 // Settings is a structure containing our configuration data
 type Settings struct {
@@ -40,6 +44,9 @@ type Settings struct {
 	PackageColumnWidth      int
 	EnableAutoSuggest       bool
 	SepDepsWithNewLine      bool
+	AiProvider              string
+	AiCommand               string
+	AiModel                 string
 	colors                  Colors
 	glyphs                  Glyphs
 }
@@ -78,6 +85,9 @@ func Defaults() *Settings {
 		PackageColumnWidth:     0,
 		EnableAutoSuggest:      false,
 		SepDepsWithNewLine:     true,
+		AiProvider:             "AI command",
+		AiCommand:              "claude -p --model sonnet --safe-mode --restricted --tools Grep --allowedTools Grep --no-session-persistence",
+		AiModel:                "claude-sonnet-5-6",
 	}
 
 	return &s
@@ -129,6 +139,25 @@ func Load() (*Settings, error) {
 	ret.SetBorderStyle(ret.BorderStyle)
 	ret.SetGlyphStyle(ret.GlyphStyle)
 	return &ret, nil
+}
+
+// AiProviders returns the available providers for the AI search
+func AiProviders() []string {
+	return []string{"AI command", "Claude API"}
+}
+
+// AiPrompt returns the instructions for the AI search. The file ~/.config/pacseek/ai-prompt.md replaces our built-in ones
+func AiPrompt() (string, error) {
+	confPath, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+
+	b, err := os.ReadFile(path.Join(confPath, "/pacseek/ai-prompt.md"))
+	if os.IsNotExist(err) {
+		return defaultAiPrompt, nil
+	}
+	return string(b), err
 }
 
 // fix settings in case of version upgrades (e.g. new config options that have to be set)
@@ -197,6 +226,21 @@ func (s *Settings) applyUpgradeFixes() {
 	// previous default URLs: changed to the official AUR after 1.8.7
 	if s.AurRpcUrl == "https://server.moson.rocks/rpc" || s.AurRpcUrl == "https://aurapi.moson.org/rpc" {
 		s.AurRpcUrl = def.AurRpcUrl
+		fixApplied = true
+	}
+
+	// AI search: added after 1.8.7
+	if s.AiProvider == "" {
+		s.AiProvider = def.AiProvider
+		fixApplied = true
+	}
+	// the first version had no access to the package lists
+	if s.AiCommand == "" || s.AiCommand == "claude -p --safe-mode --tools \"\" --no-session-persistence" {
+		s.AiCommand = def.AiCommand
+		fixApplied = true
+	}
+	if s.AiModel == "" {
+		s.AiModel = def.AiModel
 		fixApplied = true
 	}
 

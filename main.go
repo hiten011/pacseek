@@ -18,6 +18,7 @@ Usage: pacseek [OPTION] [SEARCH-TERM]
 	-i	show installed packages after startup
 	-s	show settings after startup
 	-d	search package descriptions as well as names
+	--ai	describe what you want to do and let an AI find packages
 
 Examples:
 
@@ -29,6 +30,9 @@ pacseek -ui
 
 pacseek -d pdf
 -> Searches for "pdf" in package names and descriptions
+
+pacseek --ai "edit videos"
+-> Asks an AI for packages to edit videos with
 
 pacseek pacseek
 -> Searches for "pacseek" in all repositories
