@@ -543,6 +543,13 @@ func (ps *UI) drawPackageListContent(packages []Package, pkgwidth int) {
 				Reference:   pkg.IsInstalled,
 				Transparent: true,
 			})
+		if pkg.Pick > 0 {
+			ps.tablePackages.SetCell(i+1, 3, &tview.TableCell{
+				Text:        ps.getPickText(pkg.Pick),
+				Color:       tcell.ColorWhite,
+				Transparent: true,
+			})
+		}
 	}
 	ps.tablePackages.ScrollToBeginning()
 }
@@ -686,6 +693,7 @@ func (ps *UI) sortAndRedrawPackageList(runeKey rune) {
 // composes a map with fields and values (package information) for our details box
 func (ps *UI) getDetailFields(i InfoRecord) (map[string]string, []string) {
 	order := []string{
+		"Why",
 		"Description",
 		"Version",
 		"Maintainer",
@@ -704,6 +712,14 @@ func (ps *UI) getDetailFields(i InfoRecord) (map[string]string, []string) {
 	}
 
 	fields := map[string]string{}
+	for _, pkg := range ps.shownPackages {
+		if pkg.Name == i.Name && pkg.Reason != "" {
+			fields["Why"] = tview.Escape(pkg.Reason)
+			if pkg.Pick > 0 {
+				fields["Why"] = tview.Escape(ps.getPickText(pkg.Pick) + ": " + pkg.Reason)
+			}
+		}
+	}
 	fields["Description"] = i.Description
 	fields["Version"] = i.Version
 	fields["Provides"] = strings.Join(i.Provides, ", ")
@@ -791,6 +807,14 @@ func (ps *UI) updateInstalledState() {
 		}
 		ps.tablePackages.SetCell(i, 2, newCell)
 	}
+}
+
+// compose text for the best packages of an AI search
+func (ps *UI) getPickText(pick int) string {
+	if strings.HasPrefix(ps.conf.GlyphStyle, "ASCII") {
+		return fmt.Sprintf("* %d", pick)
+	}
+	return fmt.Sprintf("★ %d", pick)
 }
 
 // compose text for "Installed" column in package list

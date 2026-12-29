@@ -84,7 +84,7 @@ flowchart LR
 |---|---|---|
 | Type text | Edits the search | stays |
 | Enter | 2+ characters: search. Empty: list installed packages. 1 character: error message. Results appear in the list, closest match selected | stays |
-| Enter, in AI search | Asks the AI for packages that fit your description. The list is empty while waiting, then shows up to 10 packages, best match first | stays |
+| Enter, in AI search | Asks the AI for packages that fit your description. The list is empty while waiting, then shows up to 20 packages: installed ones first, then the best matches. The three best are marked with a star, the details show why | stays |
 | Tab | Go to the package list | 2 |
 | Down | Go to the package list. Does not leave the box when auto-suggest is enabled in settings | 2 |
 | Ctrl+Right | Enter the right side: settings if open, else details if longer than the screen | 5 or 3, else stays |

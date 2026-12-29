@@ -101,7 +101,8 @@ With <kbd>TAB</kbd> you can navigate to the package list. Use the cursor keys to
 To install/remove a package, press <kbd>ENTER</kbd>.  
 
 With <kbd>CTRL</kbd>+<kbd>T</kbd> (or `pacseek --ai "edit videos"`) you can switch to the AI search.  
-Describe what you want to do and press <kbd>ENTER</kbd>. Up to 10 packages are listed, best match first.  
+Describe what you want to do and press <kbd>ENTER</kbd>. Up to 20 packages are listed: the ones you have installed first, then the best matches.  
+The three best are marked with a ★. `Why` in the package details tells you why a package has been chosen.  
 Only packages that exist in the repositories or the AUR are shown. That doesn't mean they are safe: check the PKGBUILD of AUR packages before you install them.  
 
 The settings form can be opened with <kbd>CTRL</kbd>+<kbd>S</kbd>.
@@ -116,8 +117,15 @@ The configuration file (json format) can be found at `~/.config/pacseek/config.j
 
 For the AI search, set `AI provider` to:
 
-* `AI command`: runs the command from `AI command`. It gets the request on stdin and has to print the package names, one per line.
+* `AI command`: runs the command from `AI command`. It gets the request on stdin and has to print one `package-name | reason` per line.
+  By default, Claude Code is used with the Sonnet model. For a cheaper but less reliable one, replace `sonnet` with `haiku`.
 * `Claude API`: needs an API key in the environment variable `ANTHROPIC_API_KEY`. API calls are billed to your account.
+
+Your description and the names of the packages you have installed (without dependencies) are sent to the AI.
+
+The AI looks for packages in two lists in `~/.cache/pacseek`: one with the packages of your pacman databases and one with all AUR packages.
+The AUR list (about 15 MB) is downloaded with the first AI search and updated once a day.
+With the default settings, the AI can't access the internet or other files. If you use another command, run it with a read-only access to this directory: it is started there.
 
 To change the prompt, copy [ai_prompt.md](internal/config/ai_prompt.md) to `~/.config/pacseek/ai-prompt.md` and edit it.
 <br/>

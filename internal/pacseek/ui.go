@@ -23,6 +23,7 @@ const (
 
 	UrlAurMaintainer = "https://aur.archlinux.org/packages?SeB=m&K=%s"
 
+	UrlAurList   = "https://aur.archlinux.org/packages-meta-ext-v1.json.gz"
 	UrlClaudeApi = "https://api.anthropic.com/v1/messages"
 
 	version = "1.8.7"

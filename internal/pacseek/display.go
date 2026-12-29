@@ -202,11 +202,19 @@ func (ps *UI) displayAiPackages(text string) {
 		defer ps.stopSpinner()
 
 		// don't block other searches while the AI is working
-		names, err := askAi(ps.conf, ps.shell, text)
+		var picks []aiPick
+		dir, installed, err := ps.preparePackageLists()
+		if err == nil {
+			picks, err = askAi(ps.conf, ps.shell, dir, installed, text)
+		}
 
 		ps.locker.Lock()
 		defer ps.locker.Unlock()
-		if len(names) > 0 {
+		if len(picks) > 0 {
+			names := []string{}
+			for _, pick := range picks {
+				names = append(names, pick.Name)
+			}
 			infos := ps.getInfo("repo", names...).Results
 			if !ps.conf.DisableAur {
 				aurInfos := ps.getInfo("AUR", names...)
@@ -215,7 +223,7 @@ func (ps *UI) displayAiPackages(text string) {
 				}
 				infos = append(infos, aurInfos.Results...)
 			}
-			packages = rankPackages(names, infos, aiMaxResults)
+			packages = rankPackages(picks, infos, aiMaxResults)
 		}
 
 		// get info records and store in cache

@@ -57,4 +57,11 @@ func TestLoadAddsAiSettings(t *testing.T) {
 	assert.Nil(t, err)
 	assert.Equal(t, "Claude API", s.AiProvider)
 	assert.Equal(t, "gemini -p ''", s.AiCommand)
+
+	// can't search the package lists
+	assert.Nil(t, os.WriteFile(file, []byte(`{"AiCommand": "claude -p --safe-mode --tools \"\" --no-session-persistence"}`), 0644))
+	s, err = Load()
+	assert.Nil(t, err)
+	assert.Equal(t, Defaults().AiCommand, s.AiCommand)
+	assert.Contains(t, s.AiCommand, "--restricted")
 }

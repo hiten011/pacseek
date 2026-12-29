@@ -86,8 +86,8 @@ func Defaults() *Settings {
 		EnableAutoSuggest:      false,
 		SepDepsWithNewLine:     true,
 		AiProvider:             "AI command",
-		AiCommand:              "claude -p --safe-mode --tools \"\" --no-session-persistence",
-		AiModel:                "claude-opus-5-6",
+		AiCommand:              "claude -p --model sonnet --safe-mode --restricted --tools Grep --allowedTools Grep --no-session-persistence",
+		AiModel:                "claude-sonnet-5-6",
 	}
 
 	return &s
@@ -234,7 +234,8 @@ func (s *Settings) applyUpgradeFixes() {
 		s.AiProvider = def.AiProvider
 		fixApplied = true
 	}
-	if s.AiCommand == "" {
+	// the first version had no access to the package lists
+	if s.AiCommand == "" || s.AiCommand == "claude -p --safe-mode --tools \"\" --no-session-persistence" {
 		s.AiCommand = def.AiCommand
 		fixApplied = true
 	}

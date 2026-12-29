@@ -58,6 +58,8 @@ type Package struct {
 	LastModified int
 	Popularity   float64
 	Votes        int
+	Reason       string // AI search: why it has been chosen
+	Pick         int    // AI search: 1-3 for the best packages
 }
 
 // get package information

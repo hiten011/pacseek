@@ -494,11 +494,15 @@ API calls are billed to your account.
 
 .TP
 .BI "\(dqAiCommand\(dq\fR: " \(dqstring\(dq
-Command for the AI search. It gets the prompt and your description on stdin and
-has to print the package names, one per line.
+Command for the AI search. It gets the prompt, the names of your installed
+packages and your description on stdin and has to print one
+.I package\-name | reason
+per line. It is started in
+.IR ~/.cache/pacseek ,
+which contains the package lists to search in.
 
 The default is
-.IR "claude \-p \-\-safe\-mode \-\-tools \(dq\(dq \-\-no\-session\-persistence" .
+.IR "claude \-p \-\-model sonnet \-\-safe\-mode \-\-restricted \-\-tools Grep \-\-allowedTools Grep \-\-no\-session\-persistence" .
 
 .TP
 .BI "\(dqAiModel\(dq\fR: " \(dqstring\(dq
@@ -506,13 +510,23 @@ Model for the
 .IR "Claude API" .
 
 The default is
-.IR claude\-opus\-5\-6 .
+.IR claude\-sonnet\-5\-6 .
 
 .SS AI prompt
 
 .PP
 The instructions for the AI can be replaced by creating the file
 .IR ~/.config/pacseek/ai\-prompt.md .
+
+.SS AI package lists
+
+.PP
+The AI looks for packages in two files in
+.IR ~/.cache/pacseek :
+.I official_packages.txt
+is created from the pacman databases,
+.I aur_packages.txt
+from a list of all AUR packages (about 15 MB), which is downloaded once a day.
 
 .SS Glyph customization
 

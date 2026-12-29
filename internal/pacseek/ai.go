@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -19,39 +20,49 @@ import (
 
 const (
 	aiTimeout    = 2 * time.Minute
-	aiMaxResults = 10
+	aiMaxResults = 20
+	aiMaxPicks   = 3
+	aiMaxTurns   = 10
 )
 
-// a line with nothing but a package name. List markers and markdown formatting are tolerated, code fences (```bash) are not names
-var aiNameRegex = regexp.MustCompile("(?m)^[ \t]*(?:(?:[-*•]|[0-9]+[.)])[ \t]+)?[`*]{0,2}([a-zA-Z0-9@_+][a-zA-Z0-9@._+-]*)[`*]*[ \t\r]*$")
+// aiPick is a package that has been chosen by the AI
+type aiPick struct {
+	Name   string
+	Reason string
+}
 
-// asks the configured AI for packages and returns their names, best match first
-func askAi(conf *config.Settings, shell, text string) ([]string, error) {
+// a line with "name | reason". List markers and markdown formatting are tolerated, code fences (```bash) are not names
+var aiAnswerRegex = regexp.MustCompile("(?m)^[ \t]*(?:(?:[-*•]|[0-9]+[.)])[ \t]+)?[`*]{0,2}([a-zA-Z0-9@_+][a-zA-Z0-9@._+-]*)[`*]{0,2}[ \t]*(?:\\|[ \t]*(.*?))?[ \t\r]*$")
+
+// asks the configured AI for packages, best match first. "dir" contains the package lists
+func askAi(conf *config.Settings, shell, dir string, installed []string, text string) ([]aiPick, error) {
 	prompt, err := config.AiPrompt()
 	if err != nil {
 		return nil, err
 	}
+	input := "Installed packages:\n" + strings.Join(installed, " ") + "\n\nRequest:\n" + text
 
 	var answer string
 	if conf.AiProvider == "Claude API" {
-		answer, err = askClaude(UrlClaudeApi, os.Getenv("ANTHROPIC_API_KEY"), conf.AiModel, prompt, text, aiTimeout)
+		answer, err = askClaude(UrlClaudeApi, os.Getenv("ANTHROPIC_API_KEY"), conf.AiModel, dir, prompt, input, aiTimeout)
 	} else {
-		answer, err = runAiCommand(shell, conf.AiCommand, prompt+"\n\nRequest:\n"+text, aiTimeout)
+		answer, err = runAiCommand(shell, conf.AiCommand, dir, prompt+"\n\n"+input, aiTimeout)
 	}
 	if err != nil {
 		return nil, err
 	}
 
-	return parsePackageNames(answer), nil
+	return parseAiAnswer(answer), nil
 }
 
 // runs a command that reads our request from stdin and prints the answer
-func runAiCommand(shell, command, input string, timeout time.Duration) (string, error) {
+func runAiCommand(shell, command, dir, input string, timeout time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, shell, "-c", command)
+	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(input)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -73,28 +84,98 @@ func runAiCommand(shell, command, input string, timeout time.Duration) (string, 
 	return stdout.String(), nil
 }
 
-// calls the Claude API and returns the answer
-func askClaude(apiUrl, apiKey, model, prompt, text string, timeout time.Duration) (string, error) {
+// response of the Claude API
+type claudeResponse struct {
+	Content    []json.RawMessage `json:"content"`
+	StopReason string            `json:"stop_reason"`
+	Error      struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// asks the Claude API and returns the answer. The API can't read our package lists, so we search them on its behalf
+func askClaude(apiUrl, apiKey, model, dir, prompt, text string, timeout time.Duration) (string, error) {
 	if apiKey == "" {
 		return "", errors.New("Claude API: environment variable ANTHROPIC_API_KEY is not set")
 	}
-	client := http.Client{
-		Timeout: timeout,
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	messages := []map[string]any{{"role": "user", "content": text}}
+	for i := 0; i < aiMaxTurns; i++ {
+		r, err := callClaude(ctx, apiUrl, apiKey, map[string]any{
+			"model":         model,
+			"max_tokens":    16000,
+			"system":        prompt,
+			"messages":      messages,
+			"cache_control": map[string]string{"type": "ephemeral"},
+			"tools": []map[string]any{{
+				"name":        "Grep",
+				"description": "Searches a package list with a regular expression (RE2), ignoring case. Returns up to 50 matching lines.",
+				"input_schema": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"pattern": map[string]any{"type": "string"},
+						"file":    map[string]any{"type": "string", "enum": []string{officialList, aurList}},
+					},
+					"required": []string{"pattern", "file"},
+				},
+			}},
+		})
+		if err != nil {
+			return "", err
+		}
+		if r.StopReason == "refusal" {
+			return "", errors.New("Claude API: the request was declined, try to describe it differently")
+		}
+
+		answer := ""
+		results := []map[string]any{}
+		for _, raw := range r.Content {
+			var c struct {
+				Type  string `json:"type"`
+				Text  string `json:"text"`
+				ID    string `json:"id"`
+				Input struct {
+					Pattern string `json:"pattern"`
+					File    string `json:"file"`
+				} `json:"input"`
+			}
+			if err = json.Unmarshal(raw, &c); err != nil {
+				return "", err
+			}
+			answer += c.Text
+			if c.Type == "tool_use" {
+				result := map[string]any{"type": "tool_result", "tool_use_id": c.ID}
+				result["content"], err = searchPackageList(dir, c.Input.File, c.Input.Pattern)
+				if err != nil {
+					result["content"] = err.Error()
+					result["is_error"] = true
+				}
+				results = append(results, result)
+			}
+		}
+		if r.StopReason != "tool_use" {
+			return answer, nil
+		}
+		messages = append(messages,
+			map[string]any{"role": "assistant", "content": r.Content},
+			map[string]any{"role": "user", "content": results})
 	}
 
-	data, err := json.Marshal(map[string]any{
-		"model":      model,
-		"max_tokens": 16000,
-		"system":     prompt,
-		"messages":   []map[string]string{{"role": "user", "content": text}},
-	})
+	return "", errors.New("Claude API: too many searches without an answer")
+}
+
+// sends a request to the Claude API
+func callClaude(ctx context.Context, apiUrl, apiKey string, body map[string]any) (*claudeResponse, error) {
+	data, err := json.Marshal(body)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
-	req, err := http.NewRequest("POST", apiUrl, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, "POST", apiUrl, bytes.NewReader(data))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -102,64 +183,46 @@ func askClaude(apiUrl, apiKey, model, prompt, text string, timeout time.Duration
 	req.Header.Set("anthropic-version", "2026-10-21")
 	req.Header.Set("x-api-key", apiKey)
 
-	r, err := client.Do(req)
+	r, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	defer r.Body.Close()
 
-	var a struct {
-		Content []struct {
-			Text string `json:"text"`
-		} `json:"content"`
-		StopReason string `json:"stop_reason"`
-		Error      struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
+	var a claudeResponse
 	err = json.NewDecoder(r.Body).Decode(&a)
 	if a.Error.Message != "" {
-		return "", errors.New("Claude API: " + a.Error.Message)
+		return nil, errors.New("Claude API: " + a.Error.Message)
 	}
 	if r.StatusCode != http.StatusOK {
-		return "", errors.New("Claude API: " + r.Status)
+		return nil, errors.New("Claude API: " + r.Status)
 	}
-	if err != nil {
-		return "", err
-	}
-	if a.StopReason == "refusal" {
-		return "", errors.New("Claude API: the request was declined, try to describe it differently")
-	}
-
-	answer := ""
-	for _, c := range a.Content {
-		answer += c.Text
-	}
-
-	return answer, nil
+	return &a, err
 }
 
-// extracts the package names from an AI answer
-func parsePackageNames(answer string) []string {
+// extracts the packages from an AI answer
+func parseAiAnswer(answer string) []aiPick {
+	picks := []aiPick{}
 	names := []string{}
-	for _, match := range aiNameRegex.FindAllStringSubmatch(answer, -1) {
+	for _, match := range aiAnswerRegex.FindAllStringSubmatch(answer, -1) {
 		if !util.SliceContains(names, match[1]) {
 			names = append(names, match[1])
+			picks = append(picks, aiPick{Name: match[1], Reason: match[2]})
 		}
 	}
 
-	return names
+	return picks
 }
 
-// returns the packages that exist, in the order of "names"
-func rankPackages(names []string, infos []InfoRecord, max int) []Package {
+// returns the picks that exist. Installed packages come first, the rest stays in the order of the AI
+func rankPackages(picks []aiPick, infos []InfoRecord, max int) []Package {
 	packages := []Package{}
-	for _, name := range names {
+	for _, pick := range picks {
 		var best *InfoRecord
 		installed := false
 		for i, info := range infos {
-			if info.Name != name {
+			if info.Name != pick.Name {
 				continue
 			}
 			installed = installed || info.LocalVersion != ""
@@ -179,6 +242,10 @@ func rankPackages(names []string, infos []InfoRecord, max int) []Package {
 			LastModified: best.LastModified,
 			Popularity:   best.Popularity,
 			Votes:        best.NumVotes,
+			Reason:       pick.Reason,
+		}
+		if len(packages) < aiMaxPicks {
+			pkg.Pick = len(packages) + 1
 		}
 		// same as for a normal search: repository packages are the most popular ones
 		if pkg.Source != "AUR" {
@@ -190,6 +257,10 @@ func rankPackages(names []string, infos []InfoRecord, max int) []Package {
 			break
 		}
 	}
+
+	sort.SliceStable(packages, func(i, j int) bool {
+		return packages[i].IsInstalled && !packages[j].IsInstalled
+	})
 
 	return packages
 }

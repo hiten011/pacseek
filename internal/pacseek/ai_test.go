@@ -19,27 +19,27 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestParsePackageNames(t *testing.T) {
+func TestParseAiAnswer(t *testing.T) {
 	cases := []struct {
 		name   string
 		answer string
-		names  []string
+		picks  []aiPick
 	}{
-		{"one per line", "kdenlive\nlosslesscut-bin\n", []string{"kdenlive", "losslesscut-bin"}},
-		{"numbered", "1. kdenlive\n2) 7zip\n", []string{"kdenlive", "7zip"}},
-		{"bullets and backticks", "- `gtk+`\n* **r**\n", []string{"gtk+", "r"}},
-		{"windows line ends and blank lines", "\r\nkdenlive\r\n\r\nshotcut\r\n", []string{"kdenlive", "shotcut"}},
-		{"prose", "Here are some packages:\n\nkdenlive\n\nHope this helps!", []string{"kdenlive"}},
-		{"code block", "```\nkdenlive\n```", []string{"kdenlive"}},
-		{"code block with language", "```bash\nkdenlive\n```", []string{"kdenlive"}},
-		{"duplicates", "kdenlive\nshotcut\nkdenlive", []string{"kdenlive", "shotcut"}},
-		{"not a package name", "-rf\n$(reboot)\nfoo;bar", []string{}},
-		{"empty", "", []string{}},
+		{"with reasons", "kdenlive | Edits videos.\nlosslesscut-bin | Fast | small.\n", []aiPick{{"kdenlive", "Edits videos."}, {"losslesscut-bin", "Fast | small."}}},
+		{"names only", "kdenlive\nlosslesscut-bin |\n", []aiPick{{"kdenlive", ""}, {"losslesscut-bin", ""}}},
+		{"numbered", "1. kdenlive | a\n2) 7zip | b\n", []aiPick{{"kdenlive", "a"}, {"7zip", "b"}}},
+		{"bullets and markdown", "- `gtk+` | a\n* **r** | b\n", []aiPick{{"gtk+", "a"}, {"r", "b"}}},
+		{"windows line ends and blank lines", "\r\nkdenlive | a\r\n\r\nshotcut\r\n", []aiPick{{"kdenlive", "a"}, {"shotcut", ""}}},
+		{"prose", "Here are some packages:\n\nkdenlive | a\n\nHope this helps!", []aiPick{{"kdenlive", "a"}}},
+		{"code block with language", "```bash\nkdenlive\n```", []aiPick{{"kdenlive", ""}}},
+		{"duplicates", "kdenlive | a\nshotcut\nkdenlive | b", []aiPick{{"kdenlive", "a"}, {"shotcut", ""}}},
+		{"not a package name", "-rf\n$(reboot) | a\nfoo;bar", []aiPick{}},
+		{"empty", "", []aiPick{}},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			assert.Equal(t, c.names, parsePackageNames(c.answer))
+			assert.Equal(t, c.picks, parseAiAnswer(c.answer))
 		})
 	}
 }
@@ -54,50 +54,68 @@ func TestRankPackages(t *testing.T) {
 		{Name: "gone", Source: "local", LocalVersion: "1"},
 	}
 
-	p := rankPackages([]string{"both", "invented", "aur-installed", "gone", "aur-only"}, infos, 10)
-	assert.Len(t, p, 4)
-	assert.Equal(t, "both", p[0].Name)
-	assert.Equal(t, "extra", p[0].Source)
-	assert.False(t, p[0].IsInstalled)
-	assert.Equal(t, "aur-installed", p[1].Name)
-	assert.Equal(t, "AUR", p[1].Source)
-	assert.True(t, p[1].IsInstalled)
-	assert.Equal(t, "local", p[2].Source)
-	assert.Equal(t, "aur-only", p[3].Name)
+	picks := []aiPick{{"both", "a"}, {"invented", "b"}, {"aur-only", "c"}, {"aur-installed", "d"}, {"gone", "e"}}
+	p := rankPackages(picks, infos, 10)
+
+	// installed packages first, otherwise in the order of the AI
+	names := []string{}
+	for _, pkg := range p {
+		names = append(names, pkg.Name)
+	}
+	assert.Equal(t, []string{"aur-installed", "gone", "both", "aur-only"}, names)
+	assert.True(t, p[0].IsInstalled)
+	assert.Equal(t, "AUR", p[0].Source)
+	assert.Equal(t, "local", p[1].Source)
+	assert.False(t, p[2].IsInstalled)
+	assert.Equal(t, "extra", p[2].Source)
 	assert.Equal(t, 5, p[3].Votes)
 
-	assert.Len(t, rankPackages([]string{"both", "aur-only"}, infos, 1), 1)
-	assert.Empty(t, rankPackages([]string{"invented"}, infos, 10))
+	// reasons, and the three best packages that exist
+	assert.Equal(t, "d", p[0].Reason)
+	assert.Equal(t, 3, p[0].Pick)
+	assert.Equal(t, 0, p[1].Pick)
+	assert.Equal(t, 1, p[2].Pick)
+	assert.Equal(t, 2, p[3].Pick)
+
+	assert.Len(t, rankPackages(picks, infos, 1), 1)
+	assert.Empty(t, rankPackages([]aiPick{{"invented", ""}}, infos, 10))
 }
 
 func TestRunAiCommand(t *testing.T) {
 	// input is passed on as is
 	input := `edit "videos"; $(echo hacked) ` + "`id`"
-	out, err := runAiCommand("/bin/sh", "cat", input, time.Second)
+	out, err := runAiCommand("/bin/sh", "cat", t.TempDir(), input, time.Second)
 	assert.Nil(t, err)
 	assert.Equal(t, input, out)
 
+	// runs in the given directory
+	dir := t.TempDir()
+	out, err = runAiCommand("/bin/sh", "pwd", dir, "", time.Second)
+	assert.Nil(t, err)
+	assert.Equal(t, dir+"\n", out)
+
 	// errors
-	_, err = runAiCommand("/bin/sh", "echo not logged in >&2; exit 1", "", time.Second)
+	_, err = runAiCommand("/bin/sh", "echo not logged in >&2; exit 1", t.TempDir(), "", time.Second)
 	assert.ErrorContains(t, err, "not logged in")
-	_, err = runAiCommand("/bin/sh", "echo limit reached; exit 1", "", time.Second)
+	_, err = runAiCommand("/bin/sh", "echo limit reached; exit 1", t.TempDir(), "", time.Second)
 	assert.ErrorContains(t, err, "limit reached")
-	_, err = runAiCommand("/bin/sh", "nonsense_nonsense", "", time.Second)
+	_, err = runAiCommand("/bin/sh", "nonsense_nonsense", t.TempDir(), "", time.Second)
 	assert.ErrorContains(t, err, "nonsense_nonsense")
 
 	// child process that keeps running after the answer
-	out, err = runAiCommand("/bin/sh", "sleep 20 & echo kdenlive", "", 10*time.Second)
+	out, err = runAiCommand("/bin/sh", "sleep 20 & echo kdenlive", t.TempDir(), "", 10*time.Second)
 	assert.Nil(t, err)
 	assert.Equal(t, "kdenlive\n", out)
 
 	// timeout, with a child process that keeps running
 	start := time.Now()
-	_, err = runAiCommand("/bin/sh", "sleep 20; true", "", 100*time.Millisecond)
+	_, err = runAiCommand("/bin/sh", "sleep 20; true", t.TempDir(), "", 100*time.Millisecond)
 	assert.ErrorContains(t, err, "no answer")
 	assert.Less(t, time.Since(start), 5*time.Second)
 }
 
 func TestAskClaude(t *testing.T) {
+	dir := t.TempDir()
 	status := http.StatusOK
 	response := `{"content":[{"type":"thinking","thinking":""},{"type":"text","text":"kdenlive\nshotcut"}],"stop_reason":"end_turn"}`
 	var header http.Header
@@ -113,35 +131,75 @@ func TestAskClaude(t *testing.T) {
 	defer srv.Close()
 
 	// ok
-	a, err := askClaude(srv.URL, "key", "claude-opus-5-6", "prompt", `edit "videos"`, time.Second)
+	a, err := askClaude(srv.URL, "key", "claude-sonnet-5-6", dir, "prompt", `edit "videos"`, time.Second)
 	assert.Nil(t, err)
 	assert.Equal(t, "kdenlive\nshotcut", a)
 	assert.Equal(t, "key", header.Get("x-api-key"))
 	assert.Equal(t, "2026-10-21", header.Get("anthropic-version"))
-	assert.Equal(t, "claude-opus-5-6", body["model"])
+	assert.Equal(t, "claude-sonnet-5-6", body["model"])
 	assert.Equal(t, "prompt", body["system"])
 	assert.Equal(t, []any{map[string]any{"role": "user", "content": `edit "videos"`}}, body["messages"])
 
 	// nok
 	response = `{"content":[],"stop_reason":"refusal"}`
-	_, err = askClaude(srv.URL, "key", "claude-opus-5-6", "prompt", "text", time.Second)
+	_, err = askClaude(srv.URL, "key", "claude-sonnet-5-6", dir, "prompt", "text", time.Second)
 	assert.ErrorContains(t, err, "declined")
 
 	status = http.StatusUnauthorized
 	response = `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`
-	_, err = askClaude(srv.URL, "key", "claude-opus-5-6", "prompt", "text", time.Second)
+	_, err = askClaude(srv.URL, "key", "claude-sonnet-5-6", dir, "prompt", "text", time.Second)
 	assert.ErrorContains(t, err, "invalid x-api-key")
 
 	status = http.StatusBadGateway
 	response = `<html>`
-	_, err = askClaude(srv.URL, "key", "claude-opus-5-6", "prompt", "text", time.Second)
+	_, err = askClaude(srv.URL, "key", "claude-sonnet-5-6", dir, "prompt", "text", time.Second)
 	assert.ErrorContains(t, err, "502")
 
-	_, err = askClaude("nonsense", "key", "claude-opus-5-6", "prompt", "text", time.Second)
+	_, err = askClaude("nonsense", "key", "claude-sonnet-5-6", dir, "prompt", "text", time.Second)
 	assert.NotNil(t, err)
 
-	_, err = askClaude(srv.URL, "", "claude-opus-5-6", "prompt", "text", time.Second)
+	_, err = askClaude(srv.URL, "", "claude-sonnet-5-6", dir, "prompt", "text", time.Second)
 	assert.ErrorContains(t, err, "ANTHROPIC_API_KEY")
+}
+
+func TestAskClaudeSearches(t *testing.T) {
+	dir := t.TempDir()
+	assert.Nil(t, os.WriteFile(path.Join(dir, "aur_packages.txt"), []byte("losslesscut-bin | Cuts videos\nyay | AUR helper\n"), 0644))
+
+	responses := []string{
+		`{"content":[{"type":"thinking","thinking":"","signature":"abc"},
+			{"type":"tool_use","id":"1","name":"Grep","input":{"pattern":"VIDEO","file":"aur_packages.txt"}},
+			{"type":"tool_use","id":"2","name":"Grep","input":{"pattern":"root","file":"/etc/passwd"}}],"stop_reason":"tool_use"}`,
+		`{"content":[{"type":"text","text":"losslesscut-bin | a"}],"stop_reason":"end_turn"}`,
+	}
+	bodies := []map[string]any{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		bodies = append(bodies, body)
+		w.Write([]byte(responses[min(len(bodies), len(responses))-1]))
+	}))
+	defer srv.Close()
+
+	a, err := askClaude(srv.URL, "key", "claude-sonnet-5-6", dir, "prompt", "text", time.Second)
+	assert.Nil(t, err)
+	assert.Equal(t, "losslesscut-bin | a", a)
+
+	// the answer of the AI is sent back unchanged, followed by the search results
+	messages := bodies[1]["messages"].([]any)
+	assert.Len(t, messages, 3)
+	content := messages[1].(map[string]any)["content"].([]any)
+	assert.Equal(t, map[string]any{"type": "thinking", "thinking": "", "signature": "abc"}, content[0])
+	results := messages[2].(map[string]any)["content"].([]any)
+	assert.Equal(t, map[string]any{"type": "tool_result", "tool_use_id": "1", "content": "losslesscut-bin | Cuts videos"}, results[0])
+	assert.Equal(t, true, results[1].(map[string]any)["is_error"])
+	assert.NotContains(t, results[1].(map[string]any)["content"], "root:")
+
+	// doesn't search forever
+	responses, bodies = responses[:1], nil
+	_, err = askClaude(srv.URL, "key", "claude-sonnet-5-6", dir, "prompt", "text", 5*time.Second)
+	assert.ErrorContains(t, err, "too many searches")
+	assert.Len(t, bodies, aiMaxTurns)
 }
 
 func TestAskAi(t *testing.T) {
@@ -149,15 +207,19 @@ func TestAskAi(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	conf := config.Defaults()
 
-	// the command gets our prompt and the description
-	conf.AiCommand = `grep -q "edit videos" && echo kdenlive`
-	names, err := askAi(conf, "/bin/sh", "edit videos")
+	// the command gets our prompt, the installed packages and the description
+	conf.AiCommand = `cat > input; echo "kdenlive | a"`
+	dir := t.TempDir()
+	picks, err := askAi(conf, "/bin/sh", dir, []string{"vlc", "mpv"}, "edit videos")
 	assert.Nil(t, err)
-	assert.Equal(t, []string{"kdenlive"}, names)
+	assert.Equal(t, []aiPick{{"kdenlive", "a"}}, picks)
+	b, _ := os.ReadFile(path.Join(dir, "input"))
+	assert.Contains(t, string(b), "Arch Linux")
+	assert.True(t, strings.HasSuffix(string(b), "\n\nInstalled packages:\nvlc mpv\n\nRequest:\nedit videos"))
 
 	// the other provider doesn't run the command
 	conf.AiProvider = "Claude API"
-	_, err = askAi(conf, "/bin/sh", "edit videos")
+	_, err = askAi(conf, "/bin/sh", dir, nil, "edit videos")
 	assert.ErrorContains(t, err, "ANTHROPIC_API_KEY")
 }
 
@@ -168,6 +230,12 @@ func (suite *pacseekTestSuite) startUI(conf *config.Settings, flags args.Flags) 
 	}))
 	suite.T().Cleanup(srv.Close)
 	conf.AurRpcUrl = srv.URL
+
+	// up to date package list, don't download it
+	suite.T().Setenv("XDG_CACHE_HOME", suite.T().TempDir())
+	dir, err := packageListDir()
+	suite.Nil(err, err)
+	suite.Nil(os.WriteFile(path.Join(dir, "aur_packages.txt"), []byte("aur-tool"), 0644))
 
 	ps, err := New(conf, flags)
 	suite.Require().Nil(err, err)
@@ -204,7 +272,7 @@ func (suite *pacseekTestSuite) TestAiSearch() {
 	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
 	started := path.Join(suite.T().TempDir(), "started")
 	conf := config.Defaults()
-	conf.AiCommand = "cat > " + started + "; sleep 1; printf 'pacman\\ninvented\\naur-tool\\nglibc\\n'"
+	conf.AiCommand = "cat > " + started + "; sleep 1; printf 'aur-tool | first\\ninvented\\npacman | [red]second\\nglibc\\n'"
 	ps, screen := suite.startUI(conf, args.Flags{SearchTerm: "glibc"})
 	suite.Eventually(func() bool {
 		selected := false
@@ -235,17 +303,26 @@ func (suite *pacseekTestSuite) TestAiSearch() {
 	})
 	suite.Empty(ps.listedPackages())
 
-	// packages are shown in the order of the AI and the first one is selected
+	// installed packages are shown first and the first one is selected
 	suite.Eventually(func() bool { return len(ps.listedPackages()) > 0 }, 5*time.Second, 20*time.Millisecond)
-	suite.Equal([]string{"pacman", "aur-tool", "glibc"}, ps.listedPackages())
-	ps.app.QueueUpdate(func() { suite.Equal("pacman", ps.selectedPackage.Name) })
+	suite.Equal([]string{"pacman", "glibc", "aur-tool"}, ps.listedPackages())
+	ps.app.QueueUpdate(func() {
+		suite.Equal("pacman", ps.selectedPackage.Name)
+		suite.Equal("★ 2", ps.tablePackages.GetCell(1, 3).Text)
+		suite.Equal("★ 3", ps.tablePackages.GetCell(2, 3).Text)
+		suite.Equal("★ 1", ps.tablePackages.GetCell(3, 3).Text)
+
+		// the reason is the first entry of the details, without formatting it
+		suite.Contains(ps.tableDetails.GetCell(0, 0).Text, "Why")
+		suite.Equal(tview.Escape("★ 2: [red]second"), ps.tableDetails.GetCell(0, 1).Text)
+	})
 	b, _ := os.ReadFile(started)
 	suite.True(strings.HasSuffix(string(b), "Manage My Packages"), "description has been changed")
 
 	// second search comes from the cache
 	suite.Nil(os.Remove(started))
 	ps.app.QueueUpdate(func() { ps.search("Manage My Packages") })
-	suite.Equal([]string{"pacman", "aur-tool", "glibc"}, ps.listedPackages())
+	suite.Equal([]string{"pacman", "glibc", "aur-tool"}, ps.listedPackages())
 	_, err := os.Stat(started)
 	suite.True(os.IsNotExist(err), "AI has been asked again")
 }
@@ -369,7 +446,7 @@ func (suite *pacseekTestSuite) TestAiSearchInstalledState() {
 		ps.sortAndRedrawPackageList('N')
 		suite.Equal(true, ps.tablePackages.GetCell(1, 2).Reference)
 
-		// the cached list is still in the order of the AI
+		// the cached list is still in the original order
 		ps.sortAndRedrawPackageList('N')
 		suite.Equal("glibc", ps.shownPackages[0].Name)
 		ps.search("manage packages")
