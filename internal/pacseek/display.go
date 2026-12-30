@@ -17,7 +17,9 @@ import (
 // searches for packages by name or, when AI search is on, by description
 func (ps *UI) search(text string) {
 	if ps.aiSearch {
-		ps.displayAiPackages(text)
+		if ps.aiReady(func() { ps.search(text) }) {
+			ps.displayAiPackages(text)
+		}
 		return
 	}
 	ps.displayPackages(strings.ToLower(text))
@@ -204,6 +206,9 @@ func (ps *UI) displayAiPackages(text string) {
 	ps.tablePackages.Clear().
 		SetCellSimple(0, 0, "Asking AI, please wait...")
 
+	// the setup can be changed while we're waiting
+	conf := *ps.conf
+
 	go func() {
 		ps.startSpinner()
 		defer ps.stopSpinner()
@@ -212,7 +217,7 @@ func (ps *UI) displayAiPackages(text string) {
 		var picks []aiPick
 		dir, installed, err := ps.preparePackageLists()
 		if err == nil {
-			picks, err = askAi(ps.conf, ps.shell, dir, installed, text)
+			picks, err = askAi(&conf, ps.shell, dir, installed, text)
 		}
 
 		ps.locker.Lock()

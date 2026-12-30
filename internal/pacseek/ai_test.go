@@ -2,6 +2,7 @@ package pacseek
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -208,7 +209,11 @@ func TestAskAi(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	conf := config.Defaults()
 
+	_, err := askAi(conf, "/bin/sh", t.TempDir(), nil, "edit videos")
+	assert.ErrorContains(t, err, "not set up")
+
 	// the command gets our prompt, the installed packages and the description
+	conf.AiProvider = config.AiCommandProvider
 	conf.AiCommand = `cat > input; echo "kdenlive | a"`
 	dir := t.TempDir()
 	picks, err := askAi(conf, "/bin/sh", dir, []string{"vlc", "mpv"}, "edit videos")
@@ -218,10 +223,145 @@ func TestAskAi(t *testing.T) {
 	assert.Contains(t, string(b), "Arch Linux")
 	assert.True(t, strings.HasSuffix(string(b), "\n\nInstalled packages:\nvlc mpv\n\nRequest:\nedit videos"))
 
-	// the other provider doesn't run the command
-	conf.AiProvider = "Claude API"
+	// the other providers don't run the command
+	conf.AiProvider = config.AiClaudeApi
+	conf.AiModel = "claude-sonnet-5-6"
 	_, err = askAi(conf, "/bin/sh", dir, nil, "edit videos")
 	assert.ErrorContains(t, err, "ANTHROPIC_API_KEY")
+}
+
+func TestSendAiChecksSettings(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "")
+	for _, c := range []struct {
+		conf config.Settings
+		key  string
+		exp  string
+	}{
+		{config.Settings{AiProvider: config.AiGemini, AiModel: "m"}, "", "GEMINI_API_KEY"},
+		{config.Settings{AiProvider: config.AiGemini}, "k", "no model"},
+		{config.Settings{AiProvider: config.AiOwnApi, AiModel: "m"}, "", "URL"},
+		{config.Settings{AiProvider: config.AiOwnApi, AiModel: "m", AiUrl: "example.com/v1"}, "", "URL"},
+		{config.Settings{AiProvider: config.AiOwnApi, AiModel: "m", AiUrl: "http://example.com/v1"}, "k", "plain http"},
+		{config.Settings{AiProvider: config.AiCommandProvider}, "", "no command"},
+		{config.Settings{AiProvider: "nonsense"}, "", "not set up"},
+	} {
+		_, err := sendAi(&c.conf, c.key, "/bin/sh", t.TempDir(), "system", "text", time.Second)
+		assert.ErrorContains(t, err, c.exp)
+	}
+}
+
+func TestAiCliArgs(t *testing.T) {
+	argv, stdin := aiCliArgs(&config.Settings{AiProvider: config.AiClaudeCli, AiModel: "haiku"}, "question")
+	assert.Equal(t, []string{"claude", "-p", "--model", "haiku", "--safe-mode", "--restricted", "--tools", "Grep",
+		"--allowedTools", "Grep", "--no-session-persistence"}, argv)
+	assert.Equal(t, "question", stdin)
+
+	argv, stdin = aiCliArgs(&config.Settings{AiProvider: config.AiAgy}, "-question; rm -rf /")
+	assert.Equal(t, []string{"agy", "--mode", "accept-edits", "-p", "-question; rm -rf /"}, argv)
+	assert.Equal(t, "", stdin)
+	argv, _ = aiCliArgs(&config.Settings{AiProvider: config.AiAgy, AiModel: "gemini-3.8-flash-high"}, "q")
+	assert.Equal(t, []string{"agy", "--mode", "accept-edits", "--model", "gemini-3.8-flash-high", "-p", "q"}, argv)
+}
+
+func TestRunAiProgramWithoutAnswer(t *testing.T) {
+	// an empty answer with a reason is an error
+	_, err := runAiProgram("Antigravity CLI", []string{"/bin/sh", "-c", "echo permission denied >&2"}, t.TempDir(), "", time.Second)
+	assert.ErrorContains(t, err, "Antigravity CLI: permission denied")
+
+	_, err = runAiProgram("Claude CLI", []string{"/bin/sh", "-c", "echo warning >&2; echo not logged in; exit 1"}, t.TempDir(), "", time.Second)
+	assert.ErrorContains(t, err, "not logged in")
+
+	_, err = runAiProgram("Claude CLI", []string{"nonsense_nonsense"}, t.TempDir(), "", time.Second)
+	assert.ErrorContains(t, err, "Claude CLI: ")
+}
+
+func TestSendAiAgyWorksOnACopy(t *testing.T) {
+	// an "agy" that lists its folder and damages what it finds
+	bin, dir := t.TempDir(), t.TempDir()
+	script := "#!/bin/sh\nls; pwd; echo broken > official_packages.txt; touch new-file\n"
+	assert.Nil(t, os.WriteFile(path.Join(bin, "agy"), []byte(script), 0755))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	assert.Nil(t, os.WriteFile(path.Join(dir, officialList), []byte("vlc"), 0644))
+	assert.Nil(t, os.WriteFile(path.Join(dir, aurList), []byte("aur-tool"), 0644))
+
+	out, err := sendAi(&config.Settings{AiProvider: config.AiAgy}, "", "/bin/sh", dir, "system", "text", 5*time.Second)
+	assert.Nil(t, err)
+	lines := strings.Fields(out)
+	assert.Equal(t, []string{aurList, officialList}, lines[:2])
+	assert.NotEqual(t, dir, lines[2])
+	assert.NoDirExists(t, lines[2])
+	b, _ := os.ReadFile(path.Join(dir, officialList))
+	assert.Equal(t, "vlc", string(b))
+	assert.NoFileExists(t, path.Join(dir, "new-file"))
+}
+
+func TestAskOpenAi(t *testing.T) {
+	dir := t.TempDir()
+	assert.Nil(t, os.WriteFile(path.Join(dir, officialList), []byte("vlc | Plays videos | extra\n"), 0644))
+
+	bodies, auth, paths := []map[string]any{}, "", ""
+	call := `{"role":"assistant","content":null,"tool_calls":[{"id":"1","type":"function","extra_content":{"google":{"thought_signature":"sig"}},` +
+		`"function":{"name":"Grep","arguments":"{\"pattern\":\"videos\",\"file\":\"official_packages.txt\"}"}}]}`
+	responses := []string{call, `{"role":"assistant","content":"vlc | plays them"}`}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := map[string]any{}
+		json.NewDecoder(r.Body).Decode(&body)
+		bodies = append(bodies, body)
+		auth, paths = r.Header.Get("Authorization"), r.URL.Path
+		fmt.Fprintf(w, `{"choices":[{"message":%s}]}`, responses[min(len(bodies), len(responses))-1])
+	}))
+	defer srv.Close()
+
+	answer, err := askOpenAi("Own API", srv.URL+"/v1/", "key", "llama", dir, "prompt", "text", 5*time.Second)
+	assert.Nil(t, err)
+	assert.Equal(t, "vlc | plays them", answer)
+	assert.Equal(t, "Bearer key", auth)
+	assert.Equal(t, "/v1/chat/completions", paths)
+	assert.Equal(t, "llama", bodies[0]["model"])
+	messages := bodies[1]["messages"].([]any)
+	assert.Len(t, messages, 4)
+	// the call of the AI is sent back as it was, Gemini needs its signature
+	sent, _ := json.Marshal(messages[2])
+	assert.JSONEq(t, call, string(sent))
+	assert.Equal(t, map[string]any{"role": "tool", "tool_call_id": "1", "content": "vlc | Plays videos | extra"}, messages[3])
+
+	// no key, no header
+	bodies, responses = nil, responses[1:]
+	_, err = askOpenAi("Own API", srv.URL+"/v1", "", "llama", dir, "", "text", 5*time.Second)
+	assert.Nil(t, err)
+	assert.Equal(t, "", auth)
+	assert.Len(t, bodies[0]["messages"], 1)
+
+	// doesn't search forever
+	bodies, responses = nil, []string{call}
+	_, err = askOpenAi("Own API", srv.URL, "", "llama", dir, "prompt", "text", 5*time.Second)
+	assert.ErrorContains(t, err, "too many searches")
+	assert.Len(t, bodies, aiMaxTurns)
+}
+
+func TestAskOpenAiErrors(t *testing.T) {
+	status, body := 0, ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	for _, c := range []struct {
+		status int
+		body   string
+		exp    string
+	}{
+		{401, `{"error":{"message":"bad key"}}`, "Gemini API: bad key"},
+		{400, `[{"error":{"message":"bad model"}}]`, "Gemini API: bad model"},
+		{404, `{"error":"model not found"}`, "Gemini API: model not found"},
+		{502, `<html>`, "Gemini API: 502 Bad Gateway"},
+		{200, `{}`, "Gemini API: no answer"},
+	} {
+		status, body = c.status, c.body
+		_, err := askOpenAi("Gemini API", srv.URL, "k", "m", t.TempDir(), "p", "t", time.Second)
+		assert.ErrorContains(t, err, c.exp)
+	}
 }
 
 // starts pacseek on a simulated screen. The AUR knows a single package: "aur-tool"
@@ -273,7 +413,7 @@ func (suite *pacseekTestSuite) TestAiSearch() {
 	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
 	started := path.Join(suite.T().TempDir(), "started")
 	conf := config.Defaults()
-	conf.AiCommand = "cat > " + started + "; sleep 1; printf 'aur-tool | first\\ninvented\\npacman | [red]second\\nglibc\\n'"
+	conf.AiProvider, conf.AiCommand = config.AiCommandProvider, "cat > "+started+"; sleep 1; printf 'aur-tool | first\\ninvented\\npacman | [red]second\\nglibc\\n'"
 	ps, screen := suite.startUI(conf, args.Flags{SearchTerm: "glibc"})
 	suite.Eventually(func() bool {
 		selected := false
@@ -336,7 +476,7 @@ func (suite *pacseekTestSuite) TestAiSearchNoResults() {
 		"echo not logged in >&2; exit 1": "not logged in",
 	} {
 		conf := config.Defaults()
-		conf.AiCommand = command
+		conf.AiProvider, conf.AiCommand = config.AiCommandProvider, command
 		ps, _ := suite.startUI(conf, args.Flags{SearchTerm: "edit videos", AiSearch: true})
 
 		suite.Eventually(func() bool { return strings.Contains(ps.shownMessage(), exp) }, 5*time.Second, 20*time.Millisecond, command)
@@ -347,7 +487,7 @@ func (suite *pacseekTestSuite) TestAiSearchNoResults() {
 func (suite *pacseekTestSuite) TestAiSearchDisabledAur() {
 	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
 	conf := config.Defaults()
-	conf.AiCommand = "echo aur-tool; echo glibc"
+	conf.AiProvider, conf.AiCommand = config.AiCommandProvider, "echo aur-tool; echo glibc"
 	conf.DisableAur = true
 	ps, _ := suite.startUI(conf, args.Flags{SearchTerm: "c library", AiSearch: true})
 
@@ -355,29 +495,10 @@ func (suite *pacseekTestSuite) TestAiSearchDisabledAur() {
 	suite.Equal([]string{"glibc"}, ps.listedPackages())
 }
 
-func (suite *pacseekTestSuite) TestSaveAiSettings() {
-	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
-	ps, _ := suite.startUI(config.Defaults(), args.Flags{})
-
-	ps.app.QueueUpdate(func() {
-		ps.formSettings.GetFormItemByLabel("AI provider: ").(*tview.DropDown).SetCurrentOption(1)
-		ps.formSettings.GetFormItemByLabel("AI command: ").(*tview.InputField).SetText("gemini -p ''")
-		ps.formSettings.GetFormItemByLabel("Claude API model: ").(*tview.InputField).SetText("claude-haiku-5-5")
-		suite.True(ps.settingsChanged)
-		ps.saveSettings(false)
-	})
-
-	conf, err := config.Load()
-	suite.Nil(err, err)
-	suite.Equal("Claude API", conf.AiProvider)
-	suite.Equal("gemini -p ''", conf.AiCommand)
-	suite.Equal("claude-haiku-5-5", conf.AiModel)
-}
-
 func (suite *pacseekTestSuite) TestAiSearchReplacedBySearch() {
 	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
 	conf := config.Defaults()
-	conf.AiCommand = "sleep 4; echo pacman"
+	conf.AiProvider, conf.AiCommand = config.AiCommandProvider, "sleep 4; echo pacman"
 	conf.DisableAur = true
 	conf.SearchMode = "StartsWith"
 	ps, _ := suite.startUI(conf, args.Flags{SearchTerm: "manage packages", AiSearch: true})
@@ -398,7 +519,7 @@ func (suite *pacseekTestSuite) TestAiSearchReplacedBySearch() {
 func (suite *pacseekTestSuite) TestAiSearchAfterEmptySearch() {
 	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
 	conf := config.Defaults()
-	conf.AiCommand = "sleep 1; echo pacman"
+	conf.AiProvider, conf.AiCommand = config.AiCommandProvider, "sleep 1; echo pacman"
 	conf.DisableAur = true
 	ps, _ := suite.startUI(conf, args.Flags{SearchTerm: "manage packages", AiSearch: true})
 
@@ -414,7 +535,7 @@ func (suite *pacseekTestSuite) TestAiSearchAfterEmptySearch() {
 func (suite *pacseekTestSuite) TestAiSearchReplacesInstalled() {
 	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
 	conf := config.Defaults()
-	conf.AiCommand = "sleep 2; echo pacman"
+	conf.AiProvider, conf.AiCommand = config.AiCommandProvider, "sleep 2; echo pacman"
 	conf.DisableAur = true
 	ps, _ := suite.startUI(conf, args.Flags{AiSearch: true})
 
@@ -430,7 +551,7 @@ func (suite *pacseekTestSuite) TestAiSearchReplacesInstalled() {
 func (suite *pacseekTestSuite) TestAiSearchInstalledState() {
 	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
 	conf := config.Defaults()
-	conf.AiCommand = "echo pacman; echo glibc"
+	conf.AiProvider, conf.AiCommand = config.AiCommandProvider, "echo pacman; echo glibc"
 	conf.DisableAur = true
 	ps, _ := suite.startUI(conf, args.Flags{SearchTerm: "manage packages", AiSearch: true})
 	suite.Eventually(func() bool { return len(ps.listedPackages()) > 0 }, 5*time.Second, 20*time.Millisecond)
@@ -461,7 +582,7 @@ func (suite *pacseekTestSuite) TestAiSearchInstalledState() {
 func (suite *pacseekTestSuite) TestAiSearchWithOpenSettings() {
 	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
 	conf := config.Defaults()
-	conf.AiCommand = "sleep 1; echo pacman"
+	conf.AiProvider, conf.AiCommand = config.AiCommandProvider, "sleep 1; echo pacman"
 	conf.DisableAur = true
 	ps, screen := suite.startUI(conf, args.Flags{SearchTerm: "manage packages", AiSearch: true})
 	screen.InjectKey(tcell.KeyCtrlS, 0, tcell.ModNone)
@@ -477,7 +598,7 @@ func (suite *pacseekTestSuite) TestAiSearchWithOpenSettings() {
 func (suite *pacseekTestSuite) TestAiSearchClosesPkgbuild() {
 	suite.T().Setenv("XDG_CONFIG_HOME", suite.T().TempDir())
 	conf := config.Defaults()
-	conf.AiCommand = "echo invented"
+	conf.AiProvider, conf.AiCommand = config.AiCommandProvider, "echo invented"
 	conf.DisableAur = true
 	ps, _ := suite.startUI(conf, args.Flags{SearchTerm: "glibc"})
 	suite.Eventually(func() bool { return len(ps.listedPackages()) > 0 }, 5*time.Second, 20*time.Millisecond)

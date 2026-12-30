@@ -16,6 +16,7 @@ Focus always begins in **1. Search box** (with `-s`: in **5. Settings**).
 | `pacseek -d "pdf editor"` | Quotes for more than one word; matched as one phrase |
 | `pacseek --ai "edit videos"` | Asks an AI for packages; searches typed later go to the AI too |
 | `pacseek --ai` | Empty search box in AI search |
+| AI search without a set up AI | Asks "Do you want to set up AI?". Yes opens the AI setup, No keeps the normal search |
 | `-i` | Installed packages are listed |
 | `-u` | Upgrades are shown on the right |
 | `-ui` | Both of the above |
@@ -138,7 +139,7 @@ Opened by Ctrl+S or `-s`.
 | Up / Down in a drop-down | Work the drop-down; use Tab or Ctrl+Up / Ctrl+Down to move on | stays |
 | Space, Enter | Toggle checkbox, press button or open drop-down | stays |
 | "Search by" = "Name & Description" | The permanent way to include descriptions in searches | stays |
-| "AI provider", "AI command", "Claude API model" | How the AI search reaches the AI | stays |
+| "AI search model", Enter or click | Opens the AI setup over the whole screen: pick a provider, fill in its fields, Test, Save or Back. Esc goes back, then closes | stays |
 | "Apply & Save" button | Writes `~/.config/pacseek/config.json`; also ends the `-d` override for this run | stays |
 | "Defaults" button | Restores and saves the defaults | stays |
 | Esc | Close and discard unsaved field changes | 1 |
