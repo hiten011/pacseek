@@ -155,7 +155,7 @@ Your description and the names of the packages you have installed (without depen
 
 The AI looks for packages in two lists in `~/.cache/pacseek`: one with the packages of your pacman databases and one with all AUR packages.
 The AUR list (about 15 MB) is downloaded with the first AI search and updated once a day.
-The APIs and the Claude CLI can only search these lists. The Antigravity CLI has no read-only mode: it works on throwaway copies of the lists with `--mode accept-edits`, and your `agy` permission settings decide what else it may do. Your request is visible to other users of the computer in its process list.
+The APIs and the Claude CLI can only search these lists. The Antigravity CLI has no read-only mode: it works on throwaway copies of the lists and may run shell commands, but only in the sandbox of `agy` (no network, no access to your other files outside of the temp folders). Without a working sandbox, or if your own `agy` rules forbid it, the search fails. Rules that allow more in your `agy` settings still apply. Your request is visible to other users of the computer in its process list.
 If you use your own command, run it with a read-only access to this directory: it is started there.
 
 To change the prompt, copy [ai_prompt.md](internal/config/ai_prompt.md) to `~/.config/pacseek/ai-prompt.md` and edit it.

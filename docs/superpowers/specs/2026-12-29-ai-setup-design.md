@@ -9,7 +9,7 @@ The AI search started with Claude Code preset. Now nothing is preset: the user p
 - No AI provider by default. `CTRL+T`, `--ai` or an AI search without one asks "Set up AI?".
 - The setup menu lists: Antigravity CLI, Gemini API, Claude API, Claude CLI, Own API, Own command.
   Picking one shows its fields and the buttons Test, Save, Back. `ESC` goes back.
-- Test sends one short message over the same path a search uses and shows the reply or the error.
+- Test sends one short message that needs a search over the same path a search uses and shows the reply or the error.
 - Settings has one entry, `AI search model`, that opens the same menu. It replaces the three AI fields.
 
 ## Rules
@@ -20,7 +20,7 @@ The AI search started with Claude Code preset. Now nothing is preset: the user p
 - Saved settings keep working. The commands that used to be preset count as not set up.
 - A saved Own API key is dropped from the form when the URL changes.
 - "Agy API" is the Gemini API, through its OpenAI-compatible endpoint. Own API uses the same code.
-- Antigravity CLI has no read-only flag. It runs with `--mode accept-edits`, so shell commands stay subject to the user's agy permissions, in a throwaway folder with copies of the lists.
+- Antigravity CLI has no read-only flag. It searches with shell commands and can't ask for permission when pacseek runs it, so it gets `--settings` for this run that allow commands inside its sandbox only. It works in a throwaway folder with copies of the lists.
 - No new dependencies.
 
 ## Approaches

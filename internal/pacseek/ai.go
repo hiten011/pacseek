@@ -38,6 +38,10 @@ type aiPick struct {
 // a line with "name | reason". List markers, tables, repository names and markdown formatting are tolerated, code fences (```bash) are not names
 var aiAnswerRegex = regexp.MustCompile("(?m)^[ \t|]*(?:(?:[-*•]|[0-9]+[.)])[ \t]+)?[`*]{0,2}(?:[a-z0-9-]+/)?([a-zA-Z0-9@_+][a-zA-Z0-9@._+-]*)[`*]{0,2}[ \t]*(?:\\|[ \t]*(.*?))?[ \t\r|]*$")
 
+// agy searches the lists with shell commands and can't ask for permission here. This lets it run them, but only in its sandbox:
+// no network, and no access to files outside of our copies and the temp folders
+const agySettings = `{"toolPermission":"proceed-in-sandbox","enableTerminalSandbox":true}`
+
 // asks the configured AI for packages, best match first. "dir" contains the package lists
 func askAi(conf *config.Settings, shell, dir string, installed []string, text string) ([]aiPick, error) {
 	prompt, err := config.AiPrompt()
@@ -135,7 +139,7 @@ func aiCliArgs(conf *config.Settings, input string) ([]string, string) {
 		// "accept-edits" overrides "auto", which runs shell commands without asking
 		// shortcut: agy takes the prompt as an argument, other local users can see it in the process list and it is limited
 		// to 128 KiB. Use its stream-json input once that can be tried with agy
-		argv := append([]string{"agy", "--mode", "accept-edits"}, model...)
+		argv := append([]string{"agy", "--mode", "accept-edits", "--settings", agySettings}, model...)
 		return append(argv, "-p", input), ""
 	}
 
