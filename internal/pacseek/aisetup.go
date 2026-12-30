@@ -233,7 +233,9 @@ func (ps *UI) testAi(conf config.Settings, key string, result *tview.TextView) {
 		answer := ""
 		dir, err := packageListDir()
 		if err == nil {
-			answer, err = sendAi(&conf, key, ps.shell, dir, "You are testing the connection.", "Reply with the single word OK.", aiTestTimeout)
+			// it has to search like a real request does, a missing permission would go unnoticed otherwise
+			answer, err = sendAi(&conf, key, ps.shell, dir, "You are testing the connection.",
+				"Search official_packages.txt for the word pacman. Then reply with the single word OK, even if the file is missing.", aiTestTimeout)
 		}
 		if err == nil && strings.TrimSpace(answer) == "" {
 			err = errors.New("the AI sent an empty answer")

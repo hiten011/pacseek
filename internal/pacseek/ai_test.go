@@ -257,10 +257,10 @@ func TestAiCliArgs(t *testing.T) {
 	assert.Equal(t, "question", stdin)
 
 	argv, stdin = aiCliArgs(&config.Settings{AiProvider: config.AiAgy}, "-question; rm -rf /")
-	assert.Equal(t, []string{"agy", "--mode", "accept-edits", "-p", "-question; rm -rf /"}, argv)
+	assert.Equal(t, []string{"agy", "--mode", "accept-edits", "--settings", agySettings, "-p", "-question; rm -rf /"}, argv)
 	assert.Equal(t, "", stdin)
 	argv, _ = aiCliArgs(&config.Settings{AiProvider: config.AiAgy, AiModel: "gemini-3.8-flash-high"}, "q")
-	assert.Equal(t, []string{"agy", "--mode", "accept-edits", "--model", "gemini-3.8-flash-high", "-p", "q"}, argv)
+	assert.Equal(t, []string{"agy", "--mode", "accept-edits", "--settings", agySettings, "--model", "gemini-3.8-flash-high", "-p", "q"}, argv)
 }
 
 func TestRunAiProgramWithoutAnswer(t *testing.T) {
