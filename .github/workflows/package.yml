@@ -1,0 +1,57 @@
+name: Package
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+# One run at a time, so an older build can't overwrite a newer one
+concurrency:
+  group: package-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    permissions:
+      contents: write
+    steps:
+    # git has to be there before the checkout, to get the full history for the version
+    - name: Install go, git, github-cli
+      run: pacman -Syu --noconfirm go git github-cli
+
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    # makepkg refuses to run as root
+    - name: Build package
+      run: |
+        useradd -m builder
+        chown -R builder .
+        sudo -H -u builder makepkg
+
+    - name: Install package
+      run: |
+        pacman -U --noconfirm pacseek-*.pkg.tar.zst
+        sudo -u builder pacseek -h
+
+    - name: Create pacman repository
+      run: repo-add hiten011.db.tar.gz pacseek-*.pkg.tar.zst
+
+    # The package goes first, so the database never lists a missing file
+    - name: Publish
+      if: github.event_name == 'push'
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        gh release view repo || gh release create repo --prerelease --title "pacman repository" --notes "Packages built from main. See the README for how to install them."
+        gh release upload repo --clobber pacseek-*.pkg.tar.zst
+        gh release upload repo --clobber hiten011.db hiten011.files
