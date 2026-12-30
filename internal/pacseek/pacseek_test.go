@@ -133,3 +133,22 @@ func (suite *pacseekTestSuite) TestInfoAur() {
 	suite.NotEqual("", p.Error, "error empty")
 	suite.Equal(0, len(p.Results), "Results not empty")
 }
+
+func (suite *pacseekTestSuite) TestInfoPacmanRequiredBy() {
+	h, err := initPacmanDbs("/var/lib/pacman", "/etc/pacman.conf", []string{})
+	suite.Require().Nil(err, err)
+
+	p := infoPacman(h, true, "bash", "pacman")
+	suite.Require().Len(p.Results, 2)
+	suite.Contains(p.Results[0].RequiredBy, "base")
+	suite.Contains(p.Results[0].RequiredBy, "gzip", "needs \"sh\", which is provided by bash")
+	suite.Contains(p.Results[1].RequiredBy, "base")
+	suite.NotContains(p.Results[1].RequiredBy, "bash")
+
+	// optional
+	suite.Contains(p.Results[0].RequiredBy, "a2jmidid (opt)")
+
+	// disabled
+	p = infoPacman(h, false, "bash")
+	suite.Empty(p.Results[0].RequiredBy)
+}
