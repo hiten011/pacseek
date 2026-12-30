@@ -3,3 +3,6 @@
 /coverage.out
 /testcoverage.out
 .ideas
+/src/
+/pkg/
+*.pkg.tar.zst

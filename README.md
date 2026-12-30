@@ -80,15 +80,37 @@ There are some [examples for configuring other helpers](https://github.com/moson
 
 ### How to build / run / install
 
+**Install with pacman (Arch Linux, EndeavourOS, ...)**
+
+Every change on the `main` branch is built and published as a package.  
+Add the repository to the end of `/etc/pacman.conf`:
+
 ```
-$ git clone https://github.com/moson-mo/pacseek.git
+[hiten011]
+SigLevel = Optional TrustAll
+Server = https://github.com/hiten011/pacseek/releases/download/repo
+```
+
+Then install pacseek. This also replaces the version from the AUR:
+
+```
+$ sudo pacman -Syu hiten011/pacseek
+```
+
+From then on, updates come with your normal system updates (`yay` or `sudo pacman -Syu`).  
+Note: the packages are not signed.
+
+**Build it yourself**
+
+```
+$ git clone https://github.com/hiten011/pacseek.git
 $ cd pacseek
 $ go build .
 $ ./pacseek
 ```
 
-Binaries are available on the [Releases](https://github.com/moson-mo/pacseek/releases/) page.  
-Also an [AUR package](https://aur.archlinux.org/packages/pacseek/) is available.
+Or use `makepkg -si` instead of `go build .` to install it as a package.  
+The original pacseek is available as an [AUR package](https://aur.archlinux.org/packages/pacseek/).
 <br/>
 <br/>
 
