@@ -32,3 +32,6 @@ require (
 	golang.org/x/term v0.45.0 // indirect
 	golang.org/x/text v0.41.0 // indirect
 )
+
+// fixes a crash with "Compute Required by". Remove when https://github.com/Jguer/go-alpm/pull/73 has been released
+replace github.com/Jguer/go-alpm/v2 => github.com/hiten011/go-alpm/v2 v2.0.0-20261230123947-b6689480ad77
