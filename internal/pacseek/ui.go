@@ -25,6 +25,7 @@ const (
 
 	UrlAurList   = "https://aur.archlinux.org/packages-meta-ext-v1.json.gz"
 	UrlClaudeApi = "https://api.anthropic.com/v1/messages"
+	UrlGeminiApi = "https://generativelanguage.googleapis.com/v1beta/openai"
 
 	version = "1.8.7"
 )
@@ -77,6 +78,13 @@ type UI struct {
 	aiSearch        bool
 
 	tableDetailsMore bool
+
+	// the AI setup while it covers the screen, see aisetup.go
+	aiSetup       tview.Primitive
+	aiSetupList   *tview.List
+	aiSetupForm   *tview.Form
+	aiSetupResult *tview.TextView
+	aiSetupTest   int
 
 	pkgbuildWriter io.Writer
 }
@@ -133,7 +141,8 @@ func New(conf *config.Settings, flags args.Flags) (*UI, error) {
 	ui.applyGlyphStyle()
 	ui.setupKeyBindings()
 	ui.setupSettingsForm()
-	if flags.AiSearch {
+	// without a setup we ask first, see Start
+	if flags.AiSearch && conf.AiProvider != "" {
 		ui.toggleAiSearch()
 	}
 
@@ -144,6 +153,9 @@ func New(conf *config.Settings, flags args.Flags) (*UI, error) {
 func (ps *UI) Start() error {
 	// SetRoot moves the focus to the root, so it has to come before showSettings
 	ps.app.SetRoot(ps.flexRoot, true).EnableMouse(true)
+
+	// an AI search from the command line has to wait for the setup, until then it is a normal search
+	setUpAi := ps.flags.AiSearch && ps.conf.AiProvider == ""
 
 	if ps.flags.ShowSettings {
 		ps.showSettings()
@@ -157,6 +169,16 @@ func (ps *UI) Start() error {
 		if ps.flags.ShowUpdates && !ps.flags.ShowInstalled {
 			ps.displayUpgradable()
 		}
+	}
+
+	if setUpAi {
+		ps.askAiSetup(func() {
+			ps.toggleAiSearch()
+			if ps.flags.SearchTerm != "" && !ps.flags.ShowSettings {
+				ps.inputSearch.SetText(ps.flags.SearchTerm)
+				ps.search(ps.flags.SearchTerm)
+			}
+		})
 	}
 
 	return ps.app.Run()

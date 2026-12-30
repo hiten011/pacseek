@@ -47,6 +47,7 @@ type Settings struct {
 	AiProvider              string
 	AiCommand               string
 	AiModel                 string
+	AiUrl                   string
 	colors                  Colors
 	glyphs                  Glyphs
 }
@@ -85,9 +86,6 @@ func Defaults() *Settings {
 		PackageColumnWidth:     0,
 		EnableAutoSuggest:      false,
 		SepDepsWithNewLine:     true,
-		AiProvider:             "AI command",
-		AiCommand:              "claude -p --model sonnet --safe-mode --restricted --tools Grep --allowedTools Grep --no-session-persistence",
-		AiModel:                "claude-sonnet-5-6",
 	}
 
 	return &s
@@ -139,11 +137,6 @@ func Load() (*Settings, error) {
 	ret.SetBorderStyle(ret.BorderStyle)
 	ret.SetGlyphStyle(ret.GlyphStyle)
 	return &ret, nil
-}
-
-// AiProviders returns the available providers for the AI search
-func AiProviders() []string {
-	return []string{"AI command", "Claude API"}
 }
 
 // AiPrompt returns the instructions for the AI search. The file ~/.config/pacseek/ai-prompt.md replaces our built-in ones
@@ -229,18 +222,18 @@ func (s *Settings) applyUpgradeFixes() {
 		fixApplied = true
 	}
 
-	// AI search: added after 1.8.7
-	if s.AiProvider == "" {
-		s.AiProvider = def.AiProvider
+	// AI search: the commands that used to be preset were never chosen by the user, we ask again
+	if s.AiCommand == "claude -p --model sonnet --safe-mode --restricted --tools Grep --allowedTools Grep --no-session-persistence" ||
+		s.AiCommand == "claude -p --safe-mode --tools \"\" --no-session-persistence" {
+		if s.AiProvider == "" || s.AiProvider == AiCommandProvider {
+			s.AiProvider, s.AiModel = "", ""
+		}
+		s.AiCommand = ""
 		fixApplied = true
 	}
-	// the first version had no access to the package lists
-	if s.AiCommand == "" || s.AiCommand == "claude -p --safe-mode --tools \"\" --no-session-persistence" {
-		s.AiCommand = def.AiCommand
-		fixApplied = true
-	}
-	if s.AiModel == "" {
-		s.AiModel = def.AiModel
+	// the command was preset before there was a provider setting
+	if s.AiProvider == "" && s.AiCommand != "" {
+		s.AiProvider = AiCommandProvider
 		fixApplied = true
 	}
 
